@@ -1,5 +1,5 @@
 // Service Worker — Tesorería Adorno
-const CACHE_VERSION = 'tesoreria-adorno-v171-negritas';
+const CACHE_VERSION = 'tesoreria-adorno-v172-csp';
 const CACHE_ASSETS = ['./', './index.html',
   './manual.js', './adorno-tablas.js', './manifest.webmanifest', './favicon.svg', './fonts/URWGothic-Book.ttf'];
 

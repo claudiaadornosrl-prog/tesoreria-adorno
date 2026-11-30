@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; img-src 'self' data: blob: https://jfwtiagteuwmyvblgwms.supabase.co; connect-src 'self' https://jfwtiagteuwmyvblgwms.supabase.co wss://jfwtiagteuwmyvblgwms.supabase.co http://127.0.0.1:8765 https://cdn.jsdelivr.net; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'; worker-src 'self' blob:"><!-- CSP (Guardián, 24-nov-2026; Tesorería 29-nov): qué orígenes puede cargar/llamar este módulo; si algo nuevo no carga, mirar la consola y agregar el origen acá.
+     Además del molde: cdnjs (jsPDF, Excel, autoTable, pdf.js); jsDelivr también en style/font (íconos de la lista de módulos, /hub/selector.js) y en connect (modelos de la cara, face-api);
+     Google Fonts (candado de /hub/seguridad.js); 'wasm-unsafe-eval' (face-api prueba WebAssembly: solo deja compilar WebAssembly, no texto como código); worker blob: (pdf.js arma su worker así). -->
 <script>
 // ═══ SESIÓN COMPARTIDA ENTRE MÓDULOS · SSO Adorno (10-sep-2026) ═══
 // Todos los módulos viven en el mismo origen (claudiaadornosrl-prog.github.io),
@@ -5446,7 +5449,7 @@ async function previsualizarAdjunto(input) {
     } else if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
       const pdfjs = await _cargarPdfjs();
       const buf = await file.arrayBuffer();
-      const doc = await pdfjs.getDocument({ data: buf }).promise;
+      const doc = await pdfjs.getDocument({ data: buf, isEvalSupported: false }).promise;   // (29-nov) sin «eval»: la CSP no lo deja y así pdf.js no lo intenta
       const pg = await doc.getPage(1);
       const vp0 = pg.getViewport({ scale: 1 });
       const vp = pg.getViewport({ scale: 118 / vp0.width });
@@ -5525,7 +5528,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=60"></script>
+<script src="manual.js?v=61"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y

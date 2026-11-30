@@ -46,6 +46,7 @@ function _manualSecciones() {
         'Código del celular (doble factor): si sos admin o directora y lo activaste en el Hub (panel de sesión, "Código del celular al entrar"), en cada computadora te pide, después de la clave, el código de 6 números de la app de autenticación del celular (Google o Microsoft Authenticator), y después una vez cada 30 días. En el celular registrado con "Entrar con la cara en este equipo" no hace falta ni clave ni código: te pide la cara (o la huella) al abrir. Si cambiás o perdés el celular, avisale a JP para darlo de baja.',
         'En las computadoras de los locales, que usan varias personas, NO se tilda: cada módulo sigue pidiendo usuario y contraseña por separado.',
         'La sesión se cierra desde el Hub (👤 → Salir) y se cierra en todos los módulos. La computadora sigue marcada como de confianza hasta que lo apagues desde el Hub.',
+        'Protección de la página (29-nov): Tesorería solo puede cargar programas de los lugares del sistema y solo puede mandar datos al servidor del sistema. Si alguien llegara a meter un programa ajeno, no podría sacar información a otro lado. Para la usuaria no cambia nada. Si alguna vez algo nuevo no carga (un botón que no hace nada, una librería que no aparece), avisale a JP: puede ser que haya que sumar ese lugar a la lista.',
       ],
     },
     {
