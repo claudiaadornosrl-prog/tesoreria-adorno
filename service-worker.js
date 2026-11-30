@@ -1,5 +1,5 @@
 // Service Worker — Tesorería Adorno
-const CACHE_VERSION = 'tesoreria-adorno-v170-filtro-al-costado';
+const CACHE_VERSION = 'tesoreria-adorno-v171-negritas';
 const CACHE_ASSETS = ['./', './index.html',
   './manual.js', './adorno-tablas.js', './manifest.webmanifest', './favicon.svg', './fonts/URWGothic-Book.ttf'];
 
@@ -10,9 +10,11 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
+  // (29-nov-2026, Infra con OK de JP) todos los módulos comparten el mismo sitio y por eso las mismas cachés:
+  // se borran SOLO las viejas de Tesorería, así no se deja a los demás módulos (el POS incluido) sin copia para andar sin internet.
   e.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_VERSION).map(k => caches.delete(k)))
+      Promise.all(keys.filter(k => k.startsWith('tesoreria-adorno-') && k !== CACHE_VERSION).map(k => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
