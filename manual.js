@@ -91,6 +91,8 @@ function _manualSecciones() {
       icon: '➕', titulo: 'Cargar movimiento',
       desc: 'Ingresos y egresos de caja que no vienen solos del sistema.',
       pasos: [
+        '🤖 CLODI TE LO DEJA PREPARADO (1-dic): decile, por ejemplo, «cargá un egreso de 15.000 de la caja por café y azúcar, con factura» o «cargá un ingreso de 200.000 de cambio para la caja». Completa el formulario de Recibos (tipo, ' + (ve('tes.bancos') || ve('tes.operar_otros_locales') ? 'cuenta, ' : '') + 'importe, fecha, categoría, descripción y comprobante), resalta el botón y te muestra un resumen: revisalo y tocá Enviar en la tarjeta de Clodi (o 💾 Guardar en el formulario). Nada se graba hasta que tocás Enviar. Si es con factura o depósito, la foto la sacás vos en «Foto o PDF» antes de enviar. El recibo sigue igual que siempre: pide la autorización si corresponde y después se baja el PDF para firmar. Si algo no se puede (una cuenta que tu usuario no usa, una fecha futura, falta la descripción), Clodi te lo dice y no completa nada.',
+        ...(ve('tes.transferir') ? ['🤖 Transferencias entre cuentas propias con Clodi: «pasá 500.000 de MP Locales al Galicia CC ARS» o «cargá el depósito del efectivo de la Caja Oficina en el Galicia». Te deja 🔄 Transferencia completa (origen, destino, importe y fecha). Solo la registra en Tesorería: no hace ninguna transferencia en el banco. Si las dos cuentas son de distinta moneda, te lo avisa.'] : []),
         'Elegí tipo (ingreso/egreso), importe, categoría y descripción. Tu caja ya viene preseleccionada. La descripción/observación es OBLIGATORIA (qué es, a quién se le pagó, comprobante): sin ella no se guarda.',
         'En egresos elegís el respaldo: 🧾 Recibo firmado (el circuito de siempre), 🧺 Factura/ticket o 🏦 Depósito bancario — en los dos últimos le sacás foto desde el celu y no requiere firma.',
         'Apenas elegís la foto o el PDF aparece una miniatura debajo: miralá antes de guardar, tiene que ser el ticket o la factura de ESE movimiento. Si adjuntás por error un recibo del sistema (dice MOV-…), el módulo te lo avisa en rojo.',
@@ -132,6 +134,7 @@ function _manualSecciones() {
       icon: '📅', titulo: 'Pagos pendientes',
       desc: 'La agenda de pagos: impuestos, proveedores, empleados, socios. Reemplaza la hoja "Pendientes" del Libro Bancos.',
       pasos: [
+        '🤖 CLODI TE LO AGENDA (1-dic): decile, por ejemplo, «agendame el monotributo de 85.000 que vence el 20» o «cargá un pendiente a Textil Sur de 1.200.000 para el viernes, por transferencia». Abre «+ Nuevo pago pendiente» completo: importe, moneda, vencimiento, categoría, medio de pago, concepto, a quién, local y si se repite. Si nombrás un proveedor, lo busca en el listado y lo vincula (si hay varios parecidos o no lo encuentra, te avisa para que lo elijas vos). Revisalo y tocá Enviar en la tarjeta de Clodi (o «Crear»). No paga nada: solo lo agenda. Clodi no marca pagos como pagados, no los edita ni los cancela.',
         'Al cargar elegís la categoría (Impuestos / Proveedores / Empleados / Socios / Otros) y el segundo desplegable trae el listado real: impuestos del catálogo, proveedores de Dragonfish (buscás por nombre o CUIT), empleadas con su cuota de préstamo.',
         'Con ➕ agregás un ítem nuevo al catálogo y con 🗑 lo das de baja. Lo mismo para los locales de pago.',
         'Recurrentes: si ponés cantidad de cuotas, se generan TODAS juntas con sus vencimientos ("CUOTA i DE n"); sin cantidad, se renueva sola al pagarla.',
@@ -169,6 +172,7 @@ function _manualSecciones() {
     icon: '💸', titulo: 'Transferencias recibidas',
     desc: 'Lo que entra al CVU/alias de Mercado Pago de la empresa (la cuenta madre, que las cuentas colaboradoras no ven).',
     pasos: [
+      '🤖 PREGUNTALE A CLODI (1-dic): «¿entró una transferencia de 45.000?» (y la hora del comprobante del cliente, si la tenés). Te dice si hay una transferencia libre de ese importe en las últimas 48 horas, con la hora y el código, te abre esta pestaña y te resalta el botón ✔ Es mía de la que más se acerca a esa hora. Si no hay, te dice las de importe parecido. Reclamarla («✔ Es mía») la tocás vos: Clodi solo consulta.',
       'Muestra las transferencias LIBRES de las últimas 48 horas (las reclamadas y las más viejas desaparecen de la lista; el movimiento sigue en Tesorería). No manda notificaciones: entrás cuando el cliente te dice que transfirió. Los cobros por QR y Point NO aparecen acá: esos ya los ven en su cuenta de MP.',
       'Mercado Pago no informa QUIÉN transfirió: compará importe y hora con el comprobante que muestra el cliente. El código de la pestaña es el mismo que figura en su comprobante.',
       'Si el cliente dice que ya transfirió y no aparece, tocá "🔄 Verificar ahora": consulta MP en el momento (unos segundos). Las transferencias también entran solas cada 15 minutos.',

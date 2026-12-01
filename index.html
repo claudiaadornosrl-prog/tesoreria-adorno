@@ -5499,6 +5499,339 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script>
+// ═══ Clodi · precargas de Tesorería (1-dic-2026). Pedido de JP por la charla de Clodi: «que Clodi te pueda ayudar con todas
+// las precargas de las funciones de los módulos». Guía común: _shared/ACCIONES_CLODI.md ═══
+// preparar() abre y COMPLETA el formulario de Tesorería; confirmar() corre la misma función que el botón de la pantalla
+// (guardarMovimiento / guardarPago), con el permiso del Hub, «registra quién», la autorización del recibo y la base chequeando
+// lo mismo. Nada se graba hasta que la persona toca Enviar. Clodi no paga, no aprueba, no anula, no borra y no reclama
+// transferencias («✔ Es mía» lo toca la persona). Va FUERA del bloque ADORNO_ASISTENTE (ese bloque no se toca).
+(function () {
+  const ses = () => (typeof session !== 'undefined' && session) || null;
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const coincide = (a, b) => { const x = norm(a), y = norm(b); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
+  const txt = (s) => String(s ?? '').trim();
+  const ISO = /^\d{4}-\d{2}-\d{2}$/;
+  const dmy = (iso) => String(iso || '').split('-').reverse().join('/');
+  const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function esperar(fn, ms) { const t0 = Date.now(); while (!fn() && Date.now() - t0 < (ms || 8000)) await pausa(120); return !!fn(); }
+  function resaltar(el) {
+    if (!el) return;
+    el.classList.add('asist-resalta'); setTimeout(() => el.classList.remove('asist-resalta'), 4000);
+    try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {}
+  }
+  const monto = (v) => { const x = typeof v === 'string' ? nmParse(v) : Number(v); return Number.isFinite(x) && x > 0 ? Math.round(x * 100) / 100 : null; };
+  const poner = (id, v, ev) => { const el = document.getElementById(id); if (!el) return null; el.value = v; el.dispatchEvent(new Event(ev || 'change', { bubbles: true })); return el; };
+  const RESP = { recibo: 'recibo firmado', factura: 'factura o ticket (con foto)', deposito: 'comprobante de depósito (con foto)', ninguno: 'sin respaldo' };
+  const cuentasOp = () => (Array.isArray(_cuentasTodas) ? _cuentasTodas : []).filter((c) => { try { return _cuentaOperable(c); } catch (_) { return false; } });
+  const catsDe = (tipo) => (Array.isArray(_categorias) ? _categorias : []).filter((c) => c.tipo === tipo && !(ses() && ses().soloComprobantes && c.rrhh_eventual_id));
+  const nombres = (a) => a.map((x) => x.nombre).join(', ');
+  const puedeMov = (tipo) => tipo === 'ingreso' ? hubVe('tes.ingreso') : ['tes.comprobante', 'tes.recibo', 'tes.bancos'].some(hubVe);
+  // elige una opción de un <select> por su nombre (sin acentos, mayúsculas ni íconos); si hay varias o ninguna, lo dice
+  function elegirOpcion(sel, texto, cual) {
+    const ops = sel && sel.options ? [...sel.options].filter((o) => o.value && !o.value.startsWith('__')) : [];
+    const nom = (o) => norm(o.textContent.replace(/\((ARS|USD)\)\s*$/i, ''));
+    const q = norm(texto);
+    if (!q) return { ok: false, error: 'falta ' + cual };
+    let m = ops.filter((o) => nom(o) === q);
+    if (!m.length) { const pal = q.split(' '); m = ops.filter((o) => pal.every((w) => (' ' + nom(o)).includes(' ' + w))); }
+    if (m.length === 1) return { ok: true, op: m[0] };
+    const vale = (m.length ? m : ops).slice(0, 10).map((o) => o.textContent.replace(/\s+/g, ' ').trim()).join(', ');
+    return { ok: false, error: m.length ? `hay varias opciones para ${cual} «${texto}»: ${vale}` : `no encontré ${cual} «${texto}». Las que podés usar: ${vale}` };
+  }
+  // la cuenta elegida en Recibos (en la cuenta del local la caja es fija y su nombre está en el título)
+  function cuentaElegida() {
+    const id = parseInt((document.getElementById('f-cuenta') || {}).value);
+    if (!id) return null;
+    const c = (Array.isArray(_cuentasTodas) ? _cuentasTodas : []).find((x) => x.id === id);
+    if (c) return c;
+    const t = document.querySelector('#contenido h3.card-title');
+    return { id, nombre: (t && t.textContent.split('·').pop().trim()) || 'la caja del local', moneda: 'ARS' };
+  }
+  // último id que cargó esta persona (para comprobar que de verdad se grabó); null si no se pudo leer
+  async function ultimoMio() {
+    try {
+      const { data, error } = await sb.from('tesoreria_movimientos').select('id').ilike('cargado_por', (ses() && ses().email) || '').order('id', { ascending: false }).limit(1);
+      return error ? null : ((data && data[0] && data[0].id) || 0);
+    } catch (_) { return null; }
+  }
+  // corre el 💾 Guardar de Recibos y dice si quedó grabado: por la base y por la pantalla (si no grabó, el formulario
+  // queda con el importe y el botón habilitado; si grabó, se cambia de pestaña, se vacía o queda abierta la ventana del recibo)
+  async function guardarYVer() {
+    const antes = await ultimoMio();
+    await guardarMovimiento();
+    const despues = await ultimoMio();
+    const fi = document.getElementById('f-importe'), bg = document.getElementById('btn-guardar');
+    const enPantalla = !fi || !fi.value || !!(bg && bg.disabled) || currentTab !== 'cargar';
+    return (antes !== null && despues !== null && despues > antes) || enPantalla;
+  }
+  async function abrirRecibos() {
+    // el formulario que corresponde a esta persona: con lista de cuentas, o el de la cuenta del local (caja fija, sin lista)
+    const listo = () => { const sc = document.getElementById('f-cuenta'), s = ses();
+      return currentTab === 'cargar' && !!sc && (sc.tagName === 'SELECT') === !(s && s.soloComprobantes)
+        && document.getElementById('f-importe') && document.getElementById('btn-guardar') && document.getElementById('f-categoria'); };
+    if (!listo()) cambiarTab('cargar');
+    return esperar(listo, 8000);
+  }
+  function validarFecha(f) {
+    const fecha = txt(f) || hoyISO();
+    if (!ISO.test(fecha)) return { error: 'no entendí la fecha' };
+    if (fecha > hoyISO()) return { error: 'la fecha no puede ser de un día que todavía no llegó' };
+    return { fecha };
+  }
+
+  window.ADORNO_ACCIONES = (window.ADORNO_ACCIONES || []).concat([{
+    // ── 1) Ingreso o egreso de una caja o cuenta (pestaña Recibos) ──
+    nombre: 'cargar_movimiento',
+    get descripcion() {
+      const s = ses(), simple = !!(s && s.soloComprobantes);
+      return 'Prepara en la pestaña Recibos un INGRESO (entra plata) o un EGRESO (sale plata: un gasto pagado, un pago en mano) de una caja o cuenta. '
+        + 'Completa tipo, ' + (simple ? '' : 'cuenta, ') + 'importe, fecha, categoría, descripción y, en egresos, el comprobante: recibo firmado (sale un PDF para firmar), factura o ticket, o depósito (con foto, que la saca la persona antes de enviar)'
+        + (s && _respaldosPermitidos ? '; esta persona puede usar: ' + _respaldosPermitidos().map((r) => RESP[r]).join(', ') : '') + '. '
+        + 'La persona lo revisa y lo envía. Registra algo que ya pasó: no paga ni transfiere nada. Para pasar plata entre dos cuentas propias usá cargar_transferencia; para agendar un pago a hacer, cargar_pago_pendiente. '
+        + (simple ? 'Esta persona carga solo en la caja de su local. ' : 'Cuentas que puede usar: ' + nombres(cuentasOp()) + '. ')
+        + 'Categorías de ingreso: ' + nombres(catsDe('ingreso')) + '. Categorías de egreso: ' + nombres(catsDe('egreso')) + '.';
+    },
+    get parametros() {
+      const s = ses(), ops = cuentasOp().map((c) => c.nombre), resp = (s && typeof _respaldosPermitidos === 'function') ? _respaldosPermitidos() : Object.keys(RESP);
+      const props = {
+        tipo: { type: 'string', enum: ['ingreso', 'egreso'], description: 'ingreso = entra plata; egreso = sale plata' },
+        importe: { type: 'number', description: 'Importe, mayor a cero (sin signo)' },
+        descripcion: { type: 'string', description: 'Obligatoria: qué es (a quién se le pagó, qué se compró, de dónde entra la plata, número de comprobante)' },
+        categoria: { type: 'string', description: 'Nombre de la categoría (de la lista de la descripción de la acción)' },
+        respaldo: { type: 'string', enum: resp.length ? resp : ['recibo'], description: 'Solo egresos: recibo = recibo firmado; factura = factura o ticket con foto; deposito = comprobante de depósito con foto; ninguno = sin respaldo (bancos)' },
+        fecha: { type: 'string', description: 'Fecha del movimiento AAAA-MM-DD; si no la dice, hoy' },
+      };
+      if (!(s && s.soloComprobantes)) props.cuenta = Object.assign({ type: 'string', description: 'Caja o cuenta de donde sale o a donde entra la plata' }, ops.length ? { enum: ops } : {});
+      return { type: 'object', properties: props, required: ['tipo', 'importe', 'descripcion'] };
+    },
+    disponible: () => { const s = ses(); return !!(s && _hubTabVisible('cargar') && (puedeMov('ingreso') || puedeMov('egreso'))); },
+    async preparar(p) {
+      const s = ses(); if (!s) return { ok: false, error: 'primero iniciá sesión' };
+      const tipo = p.tipo === 'ingreso' || p.tipo === 'egreso' ? p.tipo : null;
+      if (!tipo) return { ok: false, error: 'decime si es un ingreso (entra plata) o un egreso (sale plata)' };
+      if (!puedeMov(tipo)) return { ok: false, error: `tu usuario no carga ${tipo}s en Tesorería (permisos del Hub)` };
+      const imp = monto(p.importe); if (!imp) return { ok: false, error: 'falta el importe (tiene que ser mayor a cero)' };
+      const desc = txt(p.descripcion);
+      if (desc.length < 3) return { ok: false, error: 'falta la descripción: qué es el movimiento (a quién se le pagó, de dónde entra la plata…)' };
+      const vf = validarFecha(p.fecha); if (vf.error) return { ok: false, error: vf.error };
+      const resp = tipo === 'egreso' && p.respaldo ? p.respaldo : null;
+      if (resp && !RESP[resp]) return { ok: false, error: 'no entendí el tipo de comprobante' };
+      if (resp && !_respaldosPermitidos().includes(resp))
+        return { ok: false, error: `en un egreso tu usuario no puede usar «${RESP[resp]}» (permisos del Hub). Puede usar: ${_respaldosPermitidos().map((r) => RESP[r]).join(', ')}` };
+      if (!(await abrirRecibos())) return { ok: false, error: 'no pude abrir el formulario de Recibos' };
+      const avisos = [];
+      if (s.soloComprobantes) {
+        const c = cuentaElegida();
+        if (p.cuenta && c && !coincide(c.nombre, p.cuenta)) return { ok: false, error: `acá cargás solo en ${c.nombre}` };
+        if (tipo === 'ingreso' && !document.getElementById('ti-ingreso')) return { ok: false, error: 'tu usuario no carga ingresos en Tesorería (permisos del Hub)' };
+        _compTipo(tipo);
+      } else {
+        if (!document.getElementById(tipo === 'ingreso' ? 'ti-ingreso' : 'ti-egreso')) return { ok: false, error: `tu usuario no carga ${tipo}s en Tesorería (permisos del Hub)` };
+        const sc = document.getElementById('f-cuenta');
+        if (p.cuenta) {
+          if (sc.disabled) { const c = cuentaElegida(); if (c && !coincide(c.nombre, p.cuenta)) return { ok: false, error: `con tu usuario la caja es fija: ${c.nombre}` }; }
+          else { const r = elegirOpcion(sc, p.cuenta, 'la cuenta'); if (!r.ok) return r; sc.value = r.op.value; }
+        }
+        if (!sc.value) return { ok: false, error: 'decime de qué caja o cuenta sale o entra la plata: ' + nombres(cuentasOp()) };
+        setTipoCarga(tipo);
+      }
+      poner('f-fecha', vf.fecha); poner('f-importe', nmShow(imp), 'input'); poner('f-descripcion', desc.slice(0, 500), 'input');
+      if (resp) setRespaldo(resp);
+      let cat = '';
+      if (p.categoria) {
+        const r = elegirOpcion(document.getElementById('f-categoria'), p.categoria, 'la categoría');
+        if (r.ok) { poner('f-categoria', r.op.value); cat = r.op.textContent.replace(/\s+/g, ' ').trim(); } else avisos.push('la categoría elegila vos (' + r.error + ')');
+      } else avisos.push('falta elegir la categoría');
+      if (tipo === 'egreso' && typeof _catEventual === 'function' && _catEventual(document.getElementById('f-categoria').value))
+        avisos.push('revisá los días que cubre el pago, en el recuadro rojo 📅');
+      const c = cuentaElegida(), conFoto = tipo === 'egreso' && (_respaldoCarga === 'factura' || _respaldoCarga === 'deposito');
+      if (conFoto) avisos.push(`antes de Enviar, sacale foto ${_respaldoCarga === 'deposito' ? 'al comprobante del depósito' : 'a la factura o el ticket'} en «Foto o PDF»`);
+      else if (tipo === 'egreso' && _respaldoCarga === 'recibo')
+        avisos.push(s.esGenerico && hubEstado('tes.recibo') === 'a' ? 'al Enviar lo autoriza la encargada o la cajera y después se baja el PDF para firmar' : 'al Enviar se baja el PDF del recibo para firmar');
+      resaltar(document.getElementById(conFoto ? 'f-factura' : 'btn-guardar'));
+      return { ok: true, resumen: `${tipo} de ${fmt$(imp, c && c.moneda)}${c ? ' en ' + c.nombre : ''} · ${dmy(vf.fecha)} · «${desc}»`
+        + (cat ? ' · ' + cat : '') + (tipo === 'egreso' ? ' · ' + RESP[_respaldoCarga] : '') + (avisos.length ? '. Ojo: ' + avisos.join('; ') : '') };
+    },
+    async confirmar(p) {
+      if (!(currentTab === 'cargar' && document.getElementById('f-importe') && document.getElementById('btn-guardar'))) { const r = await this.preparar(p); if (!r.ok) return r; }
+      if (_tipoCarga === 'transferencia') return { ok: false, error: 'el formulario quedó en «Transferencia»: revisalo y tocá 💾 Guardar vos' };
+      if (_tipoCarga === 'egreso' && (_respaldoCarga === 'factura' || _respaldoCarga === 'deposito') && !((document.getElementById('f-factura') || {}).files || []).length) {
+        resaltar(document.getElementById('f-factura'));
+        return { ok: false, error: `falta la foto ${_respaldoCarga === 'deposito' ? 'del comprobante del depósito' : 'de la factura o el ticket'}: agregala en «Foto o PDF» y tocá 💾 Guardar en el formulario` };
+      }
+      const tipo = _tipoCarga, resp = _respaldoCarga, c = cuentaElegida(), imp = Math.abs(nmParse(document.getElementById('f-importe').value));
+      if (!(await guardarYVer())) return { ok: false, error: 'no se guardó (se canceló, faltó un permiso o un dato: mirá el aviso en la pantalla)' };
+      return { ok: true, mensaje: `Listo, quedó cargado el ${tipo} de ${fmt$(imp, c && c.moneda)}${c ? ' en ' + c.nombre : ''}.`
+        + (tipo === 'egreso' && resp === 'recibo' ? ' Bajá el PDF del recibo para firmarlo (está en la ventana que se abrió).'
+          : tipo === 'egreso' && (resp === 'factura' || resp === 'deposito') ? ' El archivo se guarda solo en el OneDrive.' : '') };
+    },
+  }, {
+    // ── 2) Transferencia entre dos cuentas propias (pestaña Recibos, 🔄 Transferencia) ──
+    nombre: 'cargar_transferencia',
+    get descripcion() {
+      return 'Prepara en la pestaña Recibos una TRANSFERENCIA ENTRE DOS CUENTAS PROPIAS de la empresa (por ejemplo depositar en el banco el efectivo de una caja, '
+        + 'o pasar plata de Mercado Pago al Galicia). Solo la registra en Tesorería: no hace ninguna transferencia real en el banco. La persona la revisa y la envía. '
+        + 'Cuentas que puede usar: ' + nombres(cuentasOp()) + '. Categorías de transferencia: ' + nombres(catsDe('transferencia')) + '.';
+    },
+    get parametros() {
+      const ops = cuentasOp().map((c) => c.nombre), en = ops.length ? { enum: ops } : {};
+      return { type: 'object', properties: {
+        importe: { type: 'number', description: 'Importe, mayor a cero' },
+        cuenta_origen: Object.assign({ type: 'string', description: 'Cuenta de donde sale la plata' }, en),
+        cuenta_destino: Object.assign({ type: 'string', description: 'Cuenta a donde entra la plata' }, en),
+        categoria: { type: 'string', description: 'Opcional: ' + nombres(catsDe('transferencia')) },
+        descripcion: { type: 'string', description: 'Opcional: detalle (por ejemplo «depósito del efectivo del fin de semana»)' },
+        fecha: { type: 'string', description: 'Fecha AAAA-MM-DD; si no la dice, hoy' } },
+        required: ['importe', 'cuenta_origen', 'cuenta_destino'] };
+    },
+    disponible: () => { const s = ses(); return !!(s && !s.soloComprobantes && _hubTabVisible('cargar') && hubVe('tes.transferir') && cuentasOp().length > 1); },
+    async preparar(p) {
+      const imp = monto(p.importe); if (!imp) return { ok: false, error: 'falta el importe (tiene que ser mayor a cero)' };
+      const vf = validarFecha(p.fecha); if (vf.error) return { ok: false, error: vf.error };
+      if (!(await abrirRecibos())) return { ok: false, error: 'no pude abrir el formulario de Recibos' };
+      if (!document.getElementById('ti-trans')) return { ok: false, error: 'tu usuario no carga transferencias entre cuentas (permisos del Hub)' };
+      const so = document.getElementById('f-cuenta');
+      const r1 = elegirOpcion(so, p.cuenta_origen, 'la cuenta de origen'); if (!r1.ok) return r1;
+      if (so.disabled && so.value !== r1.op.value) return { ok: false, error: 'con tu usuario la cuenta de origen es fija: ' + so.options[so.selectedIndex].textContent.trim() };
+      so.value = r1.op.value;
+      setTipoCarga('transferencia');
+      const sd = document.getElementById('f-cuenta-destino');
+      const r2 = elegirOpcion(sd, p.cuenta_destino, 'la cuenta de destino'); if (!r2.ok) return r2;
+      if (r2.op.value === r1.op.value) return { ok: false, error: 'la cuenta de origen y la de destino tienen que ser distintas' };
+      sd.value = r2.op.value;
+      const desc = txt(p.descripcion).slice(0, 500);
+      poner('f-fecha', vf.fecha); poner('f-importe', nmShow(imp), 'input'); poner('f-descripcion', desc, 'input');
+      const avisos = []; let cat = '';
+      if (p.categoria) {
+        const r = elegirOpcion(document.getElementById('f-categoria'), p.categoria, 'la categoría');
+        if (r.ok) { poner('f-categoria', r.op.value); cat = r.op.textContent.replace(/\s+/g, ' ').trim(); } else avisos.push('la categoría elegila vos (' + r.error + ')');
+      }
+      const c1 = _cuentasTodas.find((x) => x.id === +so.value) || { nombre: r1.op.textContent.trim() };
+      const c2 = _cuentasTodas.find((x) => x.id === +sd.value) || { nombre: r2.op.textContent.trim() };
+      if (c1.moneda && c2.moneda && c1.moneda !== c2.moneda) avisos.push(`las cuentas tienen distinta moneda (${c1.moneda} y ${c2.moneda}) y el mismo importe sale de una y entra en la otra`);
+      resaltar(document.getElementById('btn-guardar'));
+      return { ok: true, resumen: `transferencia de ${fmt$(imp, c1.moneda)} de ${c1.nombre} a ${c2.nombre} · ${dmy(vf.fecha)}` + (desc ? ` · «${desc}»` : '')
+        + (cat ? ' · ' + cat : '') + '. Solo se registra en Tesorería, no se transfiere nada en el banco' + (avisos.length ? '. Ojo: ' + avisos.join('; ') : '') };
+    },
+    async confirmar(p) {
+      if (!(currentTab === 'cargar' && _tipoCarga === 'transferencia' && document.getElementById('f-cuenta-destino') && document.getElementById('btn-guardar'))) { const r = await this.preparar(p); if (!r.ok) return r; }
+      const so = document.getElementById('f-cuenta'), sd = document.getElementById('f-cuenta-destino');
+      const c1 = _cuentasTodas.find((x) => x.id === +so.value), c2 = _cuentasTodas.find((x) => x.id === +sd.value);
+      const imp = Math.abs(nmParse(document.getElementById('f-importe').value));
+      if (!(await guardarYVer())) return { ok: false, error: 'no se guardó (se canceló, faltó un permiso o un dato: mirá el aviso en la pantalla)' };
+      return { ok: true, mensaje: `Listo, quedó cargada la transferencia de ${fmt$(imp, c1 && c1.moneda)}${c1 ? ' de ' + c1.nombre : ''}${c2 ? ' a ' + c2.nombre : ''}.` };
+    },
+  }, {
+    // ── 3) Pago pendiente nuevo (pestaña Pagos pendientes, «+ Nuevo pago pendiente») ──
+    nombre: 'cargar_pago_pendiente',
+    descripcion: 'Prepara en «Pagos pendientes» un PAGO A HACER (la agenda de pagos: impuestos, proveedores, empleados, socios u otros) con su importe y vencimiento, '
+      + 'para que no se olvide. NO paga nada: solo lo agenda. La persona lo revisa y lo crea con Enviar. Sirve para «agendame el monotributo de 85.000 que vence el 20» '
+      + 'o «cargá un pendiente a Textil Sur de 1.200.000 para el viernes, por transferencia». No marca pagos como pagados, no los edita ni los cancela.',
+    parametros: { type: 'object', properties: {
+      concepto: { type: 'string', description: 'Qué se paga (por ejemplo «Monotributo 12-2026», «Textil Sur FC 0001-2345»)' },
+      importe: { type: 'number', description: 'Importe a pagar, mayor a cero' },
+      fecha_vencimiento: { type: 'string', description: 'Vencimiento AAAA-MM-DD; si no lo dice, mañana' },
+      moneda: { type: 'string', enum: ['ARS', 'USD'], description: 'Si no la dice, ARS' },
+      categoria: { type: 'string', enum: ['impuestos', 'proveedores', 'empleados', 'socios', 'otros'], description: 'Si no está claro, otros (o proveedores si nombra un proveedor)' },
+      medio_pago: { type: 'string', enum: ['efectivo', 'transferencia', 'debito_auto', 'cheque', 'tarjeta_credito', 'otro'], description: 'Si no lo dice, transferencia' },
+      destinatario: { type: 'string', description: 'A quién se le paga (opcional)' },
+      proveedor: { type: 'string', description: 'Si es a un proveedor: su nombre como figura en el listado; el sistema lo busca y lo vincula' },
+      local: { type: 'string', description: 'Local o etiqueta del pago: general (si no lo dice), alcorta, unicenter, oficina u otra del listado' },
+      recurrente: { type: 'boolean', description: 'true si se repite (por ejemplo todos los meses)' },
+      frecuencia: { type: 'string', enum: ['mensual', 'bimestral', 'trimestral', 'semestral', 'anual'], description: 'Solo si es recurrente' },
+      veces: { type: 'integer', description: 'Solo si es recurrente: cantidad de cuotas (vacío = sin fin)' },
+      notas: { type: 'string', description: 'Notas internas (opcional)' } },
+      required: ['concepto', 'importe'] },
+    disponible: () => { const s = ses(); return !!(s && _hubTabVisible('pendientes')); },
+    async preparar(p) {
+      const concepto = txt(p.concepto).slice(0, 200); if (concepto.length < 2) return { ok: false, error: 'falta el concepto: qué se paga' };
+      const imp = monto(p.importe); if (!imp) return { ok: false, error: 'falta el importe (tiene que ser mayor a cero)' };
+      const venc = txt(p.fecha_vencimiento) || _ppMananaAR(); if (!ISO.test(venc)) return { ok: false, error: 'no entendí la fecha de vencimiento' };
+      const moneda = p.moneda === 'USD' ? 'USD' : 'ARS';
+      const cat = CAT_LABELS[p.categoria] ? p.categoria : (p.proveedor ? 'proveedores' : 'otros');
+      const medio = MEDIO_LABELS[p.medio_pago] ? p.medio_pago : 'transferencia';
+      const rec = !!p.recurrente, frec = rec ? (['mensual', 'bimestral', 'trimestral', 'semestral', 'anual'].includes(p.frecuencia) ? p.frecuencia : 'mensual') : null;
+      const veces = rec && Number.isInteger(+p.veces) && +p.veces >= 1 && +p.veces <= 120 ? +p.veces : null;
+      if (_hubTabAbierta('pendientes') && currentTab !== 'pendientes') cambiarTab('pendientes');
+      abrirFormNuevoPago({ concepto, importe: imp, moneda, fecha_vencimiento: venc, categoria: cat, medio_pago: medio, destinatario: txt(p.destinatario).slice(0, 120),
+        local: 'general', recurrente: rec, frecuencia: frec, recurrente_veces: veces, notas: txt(p.notas).slice(0, 500) });
+      const avisos = [];
+      // el formulario baja los listados (proveedores, locales) y recién ahí arma la lista de locales: se espera eso
+      if (!(await esperar(() => document.querySelector('#modal-pago #f-local option[value="__nuevo__"]'), 10000))) avisos.push('los listados tardaron en cargar: revisá local y proveedor');
+      if (p.local && !coincide('general', p.local)) {
+        const r = elegirOpcion(document.getElementById('f-local'), p.local, 'el local'); if (r.ok) document.getElementById('f-local').value = r.op.value; else avisos.push('el local elegilo vos (' + r.error + ')');
+      }
+      if (cat === 'proveedores' && txt(p.proveedor)) {
+        const provs = (_cat_carga && _cat_carga.provs) || [], q = norm(p.proveedor);
+        let m = provs.filter((x) => norm(x.nombre) === q); if (!m.length) m = provs.filter((x) => norm(x.nombre).includes(q));
+        const inp = document.getElementById('f-orig-prov');
+        if (m.length === 1 && inp) { inp.value = m[0].nombre; elegirProveedor(m[0].nombre); }
+        else avisos.push(m.length ? `hay ${m.length} proveedores que coinciden con «${p.proveedor}»: elegilo vos en la lista` : `no encontré «${p.proveedor}» en el listado de proveedores: elegilo vos (o agregalo con ➕)`);
+      }
+      resaltar([...document.querySelectorAll('#modal-pago button')].find((b) => /guardarPago\(null\)/.test(b.getAttribute('onclick') || '')));
+      const dest = txt((document.getElementById('f-destinatario') || {}).value), loc = (document.getElementById('f-local') || {}).value || 'general';
+      return { ok: true, resumen: `pago pendiente «${concepto}» de ${fmtMoneda(imp, moneda)} · vence el ${dmy(venc)} · ${CAT_LABELS[cat].replace(/^\S+\s/, '')} · ${MEDIO_LABELS[medio]}`
+        + (dest ? ' · a ' + dest : '') + (loc !== 'general' ? ' · ' + _localNombre(loc) : '') + (rec ? ` · se repite (${frec}${veces ? ', ' + veces + ' veces' : ''})` : '')
+        + '. No se paga nada: queda en la agenda' + (avisos.length ? '. Ojo: ' + avisos.join('; ') : '') };
+    },
+    async confirmar(p) {
+      if (!document.querySelector('#modal-pago [onclick*="guardarPago(null)"]')) { const r = await this.preparar(p); if (!r.ok) return r; }
+      const concepto = document.getElementById('f-concepto').value.trim(), imp = nmParse(document.getElementById('f-importe').value);
+      const mon = document.getElementById('f-moneda').value, venc = document.getElementById('f-fecha').value;
+      await guardarPago(null);
+      // la ventana se cierra solo si la base lo grabó (si falta un dato o un permiso, queda abierta con el aviso)
+      if (document.getElementById('modal-pago')) return { ok: false, error: 'no se creó (faltó un dato o un permiso: mirá el aviso en la pantalla)' };
+      return { ok: true, mensaje: `Listo, quedó agendado «${concepto}» por ${fmtMoneda(imp, mon)} con vencimiento el ${dmy(venc)}.` };
+    },
+  }, {
+    // ── 4) Consulta: ¿entró la transferencia del cliente? (pestaña Transferencias). No envía nada. ──
+    nombre: 'buscar_transferencia_recibida',
+    descripcion: 'Busca si ENTRÓ una transferencia de un cliente al CVU/alias de Mercado Pago de la empresa en las últimas 48 horas, por importe (y la hora del comprobante, '
+      + 'si la dice). Sirve para «¿entró la transferencia de 45.000?» antes de entregar. Solo consulta: no la reclama («✔ Es mía» lo toca la persona en la pestaña '
+      + 'Transferencias). Mercado Pago no informa quién transfirió.',
+    parametros: { type: 'object', properties: {
+      importe: { type: 'number', description: 'Importe de la transferencia' },
+      hora: { type: 'string', description: 'Hora aproximada del comprobante del cliente, HH:MM (opcional)' } },
+      required: ['importe'] },
+    disponible: () => { const s = ses(); return !!(s && _hubTabVisible('transferencias')); },
+    async preparar(p) {
+      const imp = monto(p.importe); if (!imp) return { ok: false, error: 'decime el importe de la transferencia' };
+      if (!_hubTabAbierta('transferencias')) {
+        cambiarTab('transferencias');
+        return { ok: false, error: 'ver las transferencias pide permiso: te abrí el pedido en la pestaña Transferencias. Cuando esté autorizado, preguntame de nuevo' };
+      }
+      const { data, error } = await sb.rpc('tesoreria_transferencias_recibidas', { p_dias: 2 });
+      if (error) return { ok: false, error: 'no pude consultar las transferencias (' + (error.message || 'error') + ')' };
+      const libres = (data || []).filter((t) => !t.reclamado_local);
+      const min = (h) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(h || '')); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+      const hq = min(p.hora);
+      const cual = (t) => `${t.fecha === hoyISO() ? 'hoy' : fmtFecha(t.fecha)} a las ${t.hora || '¿?'} (código ${t.codigo || 'sin código'})`;
+      let iguales = libres.filter((t) => Math.abs(Number(t.importe) - imp) < 1);
+      if (currentTab !== 'transferencias') cambiarTab('transferencias');
+      if (!iguales.length) {
+        const cerca = libres.filter((t) => Math.abs(Number(t.importe) - imp) <= imp * 0.05).slice(0, 3);
+        return { ok: true, listo: true, resumen: `No veo ninguna transferencia libre de ${fmt$(imp)} en las últimas 48 horas.`
+          + (cerca.length ? ' Las más parecidas: ' + cerca.map((t) => fmt$(t.importe) + ' ' + cual(t)).join('; ') + '.' : '')
+          + ' Si el cliente recién transfirió, tocá «Verificar ahora» en la pestaña Transferencias (consulta Mercado Pago en el momento) y preguntame de nuevo.' };
+      }
+      let lejos = false;
+      if (hq != null) {
+        const dif = (t) => { const m = min(t.hora); return m == null ? 9999 : Math.abs(m - hq); };
+        iguales = iguales.slice().sort((a, b) => dif(a) - dif(b));
+        lejos = dif(iguales[0]) > 60;
+      }
+      const id = iguales[0].id;
+      esperar(() => document.querySelector(`button[onclick^="reclamarTransferencia(${id},"]`), 6000)
+        .then((ok) => { if (ok) resaltar(document.querySelector(`button[onclick^="reclamarTransferencia(${id},"]`)); });
+      return { ok: true, listo: true, resumen: `Sí: ${iguales.length === 1 ? 'hay una transferencia libre' : `hay ${iguales.length} transferencias libres`} de ${fmt$(imp)}: `
+        + iguales.slice(0, 4).map(cual).join('; ') + '.' + (lejos ? ` Ninguna es cerca de las ${p.hora}: revisá bien la hora.` : '')
+        + ' Compará la hora y el código con el comprobante del cliente. Para quedártela, tocá «✔ Es mía» en esa fila de la pestaña Transferencias.' };
+    },
+    async confirmar() { return { ok: false, error: 'esto es solo una consulta: no hay nada que enviar' }; },
+  }]);
+})();
+</script>
+<script>
 // ⇪ Aviso de Bloq Mayús en campos de contraseña (agregado 14-ago-2026)
 (function () {
   function toggleAviso(input, on) {
@@ -5528,7 +5861,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=62"></script>
+<script src="manual.js?v=63"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
