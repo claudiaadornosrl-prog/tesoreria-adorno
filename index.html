@@ -3660,6 +3660,73 @@ function _eventualLeer() {
   return { desde: d, hasta: h, dias, cargado_por: session.email || '', cargado_at: new Date().toISOString() };
 }
 
+// ── (3-dic, JP) Retiro de efectivo para SUELDOS: avisa si supera la planilla de Colaboradores ──
+// Egreso con categoría «Sueldos» desde la caja de un local: la base (tesoreria_sueldos_planilla) compara el importe con
+// el efectivo a pagar de ese local en el mes que se paga, menos lo ya retirado para sueldos. Solo avisa: se puede seguir.
+let _sueldosUltimo = null, _sueldosTimer = null, _sueldosSeq = 0;
+const _SUELDOS_MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+function _sueldosDatos() {
+  const fc = document.getElementById('f-categoria'), fi = document.getElementById('f-importe'), fcu = document.getElementById('f-cuenta');
+  if (!fc || !fi || !fcu || fc.closest('#modal-pago') || _tipoCarga !== 'egreso') return null;
+  const cat = _categorias.find(x => x.id === Number(fc.value));
+  if (!cat || cat.tipo !== 'egreso' || String(cat.nombre || '').trim().toLowerCase() !== 'sueldos') return null;
+  const cuenta = _cuentasTodas.find(x => x.id === Number(fcu.value)) || (session.miCaja && session.miCaja.id === Number(fcu.value) ? session.miCaja : null);
+  if (!cuenta || (cuenta.tipo && cuenta.tipo !== 'caja')) return null;
+  const importe = Math.abs(nmParse(fi.value || '0')) || 0;
+  if (!importe) return null;
+  return { cuenta_id: Number(fcu.value), fecha: document.getElementById('f-fecha')?.value || hoyISO(), importe };
+}
+async function _sueldosConsultar(d) {
+  try {
+    const { data, error } = await sb.rpc('tesoreria_sueldos_planilla', { p_cuenta_id: d.cuenta_id, p_fecha: d.fecha, p_importe: d.importe });
+    if (error || !data || !data.aplica) return null;
+    return data;
+  } catch (_) { return null; }
+}
+function _sueldosMes(r) { const p = String(r.periodo || ''); return (_SUELDOS_MESES[Number(p.slice(5, 7)) - 1] || p) + ' ' + p.slice(0, 4); }
+function _sueldosTexto(r, importe) {
+  if (!r.hay_planilla) return { mal: false, txt: `ℹ️ Todavía no hay planilla de sueldos de ${_sueldosMes(r)} para este local: no se puede comparar el retiro.` };
+  const borr = r.borrador ? ' La planilla todavía está en borrador: el número puede cambiar.' : '';
+  if (!r.excede) return { mal: false, txt: `✓ Dentro de lo que dice la planilla de sueldos de ${_sueldosMes(r)}.` + borr };
+  return { mal: true, txt: `⚠ Ojo: estás retirando ${fmt$(r.exceso)} MÁS de lo que dice la planilla de sueldos de ${_sueldosMes(r)}. `
+    + (Number(r.ya_retirado) > 0 ? `Ya se retiraron ${fmt$(r.ya_retirado)} para sueldos de ese mes y quedan ${fmt$(r.queda)} por retirar.` : `La planilla dice ${fmt$(r.queda)} en efectivo.`) + borr };
+}
+function _sueldosPintar(r, importe) {
+  let row = document.getElementById('row-sueldos');
+  const fc = document.getElementById('f-categoria');
+  if (!r) { if (row) row.style.display = 'none'; return; }
+  if (!row && fc) {
+    row = document.createElement('div'); row.id = 'row-sueldos'; row.className = 'form-row full';
+    (fc.closest('.form-row') || fc).insertAdjacentElement('afterend', row);
+  }
+  if (!row) return;
+  const t = _sueldosTexto(r, importe);
+  row.style.cssText = 'border-radius:14px;padding:10px 14px;font-size:13px;font-weight:600;' + (t.mal
+    ? 'background:#fef2f2;border:2px solid #dc2626;color:#7f1d1d;' : 'background:#ecfdf5;border:1px solid #6ee7b7;color:#064e3b;');
+  row.textContent = t.txt;
+}
+async function _sueldosRevisar() {
+  const d = _sueldosDatos(), seq = ++_sueldosSeq;
+  if (!d) { _sueldosUltimo = null; _sueldosPintar(null); return null; }
+  const r = await _sueldosConsultar(d);
+  if (seq !== _sueldosSeq) return _sueldosUltimo;   // llegó tarde: ya se pidió otra
+  _sueldosUltimo = r ? { ...r, importe: d.importe } : null;
+  _sueldosPintar(r, d.importe);
+  return _sueldosUltimo;
+}
+// Al guardar: vuelve a consultar con lo que quedó escrito y, si se pasa, pregunta antes de seguir
+async function _sueldosConfirmar() {
+  const r = await _sueldosRevisar();
+  if (!r || !r.excede) return true;
+  return window.confirm(_sueldosTexto(r, r.importe).txt.replace(/^⚠ /, '') + '\n\n¿Lo cargás igual?');
+}
+document.addEventListener('input', _sueldosEvento); document.addEventListener('change', _sueldosEvento);
+function _sueldosEvento(e) {
+  const id = e.target && e.target.id;
+  if (!['f-categoria', 'f-importe', 'f-cuenta', 'f-fecha'].includes(id) || !document.getElementById('btn-guardar') || e.target.closest('#modal-pago')) return;
+  clearTimeout(_sueldosTimer); _sueldosTimer = setTimeout(_sueldosRevisar, id === 'f-importe' && e.type === 'input' ? 600 : 50);
+}
+
 // ═══════════════════════════════════════════════════════════════════════
 // IMPORTAR PEGADO DE TABLA (Galicia y similares)
 // ═══════════════════════════════════════════════════════════════════════
@@ -3885,6 +3952,8 @@ async function guardarMovimiento() {
     toast('Completá la descripción / observación del movimiento', true);
     document.getElementById('f-descripcion').focus(); return;
   }
+  // (3-dic, JP) retiro para sueldos por encima de la planilla de Colaboradores: avisa y pregunta
+  if (_tipoCarga === 'egreso' && !(await _sueldosConfirmar())) return;
   // (14-nov, Hub) Recibo de la cuenta del local en "Pide permiso": su propio circuito (cara → celu → clave), más abajo.
   // Todo lo demás: 'o' frena, 'a' pide el usuario de un superior, 'h' sigue (la base chequea lo mismo).
   const _recLocal = _tipoCarga === 'egreso' && _respaldoCarga === 'recibo' && session.esGenerico && hubEstado('tes.recibo') === 'a';
@@ -3935,6 +4004,10 @@ async function guardarMovimiento() {
       if (_tipoCarga === 'egreso' && _catEventual(categoriaId)) {
         if (_respaldoCarga !== 'recibo') throw new Error('El pago a ' + _catEventual(categoriaId).nombre.replace(/^Pago /,'') + ' lleva recibo firmado');
         data.extra = { eventual: _eventualLeer() };
+      }
+      // (3-dic) queda anotado en el movimiento que el retiro superó la planilla de sueldos
+      if (_tipoCarga === 'egreso' && _sueldosUltimo && _sueldosUltimo.excede && _sueldosDatos()) {
+        data.extra = { ...(data.extra || {}), sueldos_aviso: { periodo: _sueldosUltimo.periodo, exceso: _sueldosUltimo.exceso, queda: _sueldosUltimo.queda, borrador: !!_sueldosUltimo.borrador } };
       }
       // (11-nov, JP) Recibo desde la cuenta genérica del local: lo autoriza la encargada o la cajera
       // (cara → aviso al celu → usuario y clave) y la base lo graba con lo que se autorizó.
@@ -5861,7 +5934,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=63"></script>
+<script src="manual.js?v=64"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
