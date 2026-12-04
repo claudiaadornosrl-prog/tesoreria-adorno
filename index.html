@@ -4423,6 +4423,407 @@ function _ppBuscar(v, inmediato) {
   };
   if (inmediato) go(); else window._ppDebounce = setTimeout(go, 600);
 }
+// ── (4-dic, JP) PAGOS POR MERCADO PAGO CON FIRMA ───────────────────────────────────────────────
+// Administración manda cada pago pendiente a la bandeja; JP (único firmante) autoriza y recién ahí sale.
+// Los de fecha futura quedan autorizados y los envía el sistema ese día. Reglas y permisos: en la base.
+// Mientras el envío a Mercado Pago no esté conectado, esto lo ve solo el firmante.
+const _MP_SOLO_FIRMANTE = true;
+let _mp = { firmante: false, cfg: null, pagos: [], destinos: [], ok: false };
+const _MP_VIVOS = ['para_autorizar', 'autorizado', 'enviando', 'enviado'];
+const _MP_TERCERO = '<span style="background:#fef3c7;color:#92400e;padding:1px 8px;border-radius:10px;font-size:10px;font-weight:700;">OTRO TITULAR</span>';
+
+function _mpHoy() { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }); }
+function _mpFecha(f) { return f ? f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(0, 4) : ''; }
+function _mpVisible() { return _mp.ok && (!_MP_SOLO_FIRMANTE || _mp.firmante); }
+function _mpCuit(c) { c = String(c || '').replace(/\D/g, ''); return c.length === 11 ? c.slice(0, 2) + '-' + c.slice(2, 10) + '-' + c.slice(10) : c; }
+function _mpErr(e) { return (e && e.message) || 'No se pudo'; }
+
+async function _mpCargar() {
+  try {
+    const [f, c, p, d] = await Promise.all([
+      sb.rpc('tesoreria_es_firmante'),
+      sb.from('tesoreria_mp_config').select('*').maybeSingle(),
+      sb.from('tesoreria_mp_pagos').select('*').in('estado', _MP_VIVOS).order('fecha_pago'),
+      sb.from('tesoreria_pago_destinos').select('*').eq('activo', true).order('proveedor_nombre')
+    ]);
+    if (f.error || c.error || p.error || d.error) throw (f.error || c.error || p.error || d.error);
+    // Altas de proveedores que esperan a JP (las pide Compras; rige desde el 1-ene-2027). Si falla, no frena lo demás.
+    let altas = [];
+    if (f.data === true) { try { const a = await sb.rpc('compras_proveedores_altas_pendientes'); if (!a.error && Array.isArray(a.data)) altas = a.data; } catch (_) {} }
+    _mp = { firmante: f.data === true, cfg: c.data || null, pagos: p.data || [], destinos: d.data || [], altas, ok: true };
+  } catch (e) { _mp.ok = false; console.warn('MP bandeja:', e); }
+}
+function _mpPagoDe(pendienteId) { return _mp.pagos.find(m => m.pendiente_id === pendienteId) || null; }
+function _mpDestinoDe(cuit) { const c = String(cuit || '').replace(/\D/g, ''); return c ? (_mp.destinos.find(d => d.proveedor_cuit === c) || null) : null; }
+function _mpPend(m) { return _pagosPendientesCache.find(p => p.id === m.pendiente_id) || {}; }
+
+// Franja de arriba de Pendientes
+function _mpPanelHtml() {
+  if (!_mpVisible()) return '';
+  const hoy = _mpHoy();
+  const para = _mp.pagos.filter(m => m.estado === 'para_autorizar');
+  const venc = para.filter(m => m.fecha_pago < hoy);
+  const aut = _mp.pagos.filter(m => m.estado === 'autorizado');
+  const ctasPend = _mp.destinos.filter(d => !d.aprobado_at).length;
+  const tot = para.reduce((s, m) => s + +m.importe, 0);
+  const txt = para.length
+    ? `<b>${para.length} ${para.length === 1 ? 'pago espera' : 'pagos esperan'} ${_mp.firmante ? 'tu firma' : 'la firma de JP'}</b> · ${fmtMoneda(tot, 'ARS')}`
+      + (venc.length ? ` · <span style="color:#b91c1c;font-weight:700;">${venc.length} ${venc.length === 1 ? 'vencido' : 'vencidos'}</span>` : '')
+    : 'No hay pagos esperando firma';
+  const sub = [aut.length ? `${aut.length} ${aut.length === 1 ? 'autorizado' : 'autorizados'} sin salir` : '',
+               ctasPend ? `${ctasPend} ${ctasPend === 1 ? 'cuenta de cobro' : 'cuentas de cobro'} para aprobar` : '',
+               (_mp.altas || []).length ? `<b style="color:#b45309;">${_mp.altas.length} ${_mp.altas.length === 1 ? 'alta de proveedor' : 'altas de proveedores'} para autorizar</b>` : '',
+               _mp.cfg && _mp.cfg.es_prueba ? 'modo prueba' : ''].filter(Boolean).join(' · ');
+  return `<div id="mp-panel" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#eff6ff;border-left:5px solid #009ee3;border-radius:14px;padding:12px 16px;margin-bottom:12px;">
+    <div style="flex:1;min-width:220px;">
+      <div style="font-size:11px;font-weight:700;color:#075985;text-transform:uppercase;">Pagos por Mercado Pago</div>
+      <div style="font-size:14px;color:#0f172a;margin-top:2px;">${txt}</div>
+      ${sub ? `<div style="font-size:12px;color:#334155;margin-top:2px;">${sub}</div>` : ''}
+    </div>
+    ${(_mp.altas || []).length ? `<button class="btn-secondary" style="border-radius:999px;font-weight:700;color:#b45309;border-color:#fcd34d;" onclick="_mpAbrirAltas()">Altas de proveedores (${_mp.altas.length})</button>` : ''}
+    <button class="btn-secondary" style="border-radius:999px;font-weight:600;" onclick="_mpAbrirCuentas()">Cuentas de cobro${ctasPend ? ' (' + ctasPend + ')' : ''}</button>
+    <button class="btn-primary" style="width:auto;border-radius:999px;padding:9px 18px;font-size:14px;background:#009ee3;" onclick="_mpAbrirBandeja()">${_mp.firmante && para.length ? 'Revisar y autorizar' : 'Ver bandeja'}</button>
+  </div>`;
+}
+
+// En cada fila de Pendientes
+function _mpBadgeFila(p) {
+  if (!_mpVisible()) return '';
+  const m = _mpPagoDe(p.id); if (!m) return '';
+  const venc = m.estado === 'para_autorizar' && m.fecha_pago < _mpHoy();
+  const t = m.estado === 'para_autorizar' ? (venc ? 'MP · VENCIÓ SIN FIRMA ' : 'MP · ESPERA FIRMA ') + _mpFecha(m.fecha_pago).slice(0, 5)
+    : m.estado === 'autorizado' ? 'MP · AUTORIZADO, SALE ' + _mpFecha(m.fecha_pago).slice(0, 5) : 'MP · ENVIADO';
+  const col = venc ? 'background:#fee2e2;color:#991b1b;' : m.estado === 'para_autorizar' ? 'background:#e0f2fe;color:#075985;' : 'background:#dcfce7;color:#166534;';
+  return `<span style="${col}padding:1px 8px;border-radius:10px;font-size:10px;font-weight:700;">${t}</span>`;
+}
+function _mpBotonFila(p) {
+  if (!_mpVisible() || p.estado !== 'pendiente' || p.medio_pago !== 'transferencia' || p.moneda !== 'ARS' || !(+p.importe > 0)) return '';
+  if (_mpPagoDe(p.id)) return '';
+  return `<button class="btn-secondary" style="font-size:12px;padding:5px 10px;color:#075985;border-color:#7dd3fc;font-weight:700;border-radius:999px;" title="Mandar a la bandeja de Mercado Pago para que JP lo autorice" onclick="event.stopPropagation();_mpMandar(${p.id})">MP</button>`;
+}
+
+function _mpModal(id, ancho, html) {
+  const v = document.getElementById(id); if (v) v.remove();
+  const o = document.createElement('div');
+  o.id = id;
+  o.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.55);display:flex;align-items:flex-start;justify-content:center;z-index:9990;padding:20px 12px;overflow:auto;';
+  o.innerHTML = `<div style="background:white;border-radius:18px;max-width:${ancho}px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,0.25);">${html}</div>`;
+  o.addEventListener('mousedown', e => { if (e.target === o) o.remove(); });
+  document.body.appendChild(o);
+  return o;
+}
+function _mpCerrar(id) { const o = document.getElementById(id); if (o) o.remove(); }
+async function _mpRefrescar() {
+  if (document.getElementById('pp-buscador')) await renderPagosPendientes(); else await _mpCargar();
+}
+
+// Administración: mandar un pago a la bandeja
+function _mpMandar(id) {
+  const p = _pagosPendientesCache.find(x => x.id === id); if (!p) return;
+  const d = _mpDestinoDe(p.proveedor_cuit);
+  if (!d) { _mpAbrirFormCuenta({ cuit: p.proveedor_cuit, nombre: p.destinatario, codigo: p.proveedor_codigo, aviso: 'Este proveedor todavía no tiene cuenta de cobro. Cargala; cuando JP la apruebe vas a poder mandarle el pago.' }); return; }
+  if (!d.aprobado_at) { toast('La cuenta de cobro de ' + (p.destinatario || 'este proveedor') + ' espera la aprobación de JP', true); return; }
+  const hoy = _mpHoy();
+  const f = p.fecha_vencimiento && p.fecha_vencimiento > hoy ? p.fecha_vencimiento : hoy;
+  _mpModal('mp-mandar', 460, `
+    <h2 style="margin:0 0 4px;font-size:18px;color:#0f172a;">Mandar a Mercado Pago</h2>
+    <div style="font-size:13px;color:#334155;margin-bottom:12px;">Queda en la bandeja hasta que JP lo autorice. Sin su firma no sale.</div>
+    <div style="background:#eff6ff;border-radius:14px;padding:12px 14px;font-size:13px;color:#0f172a;line-height:1.7;">
+      <div><b>${escHtml(p.destinatario || p.concepto || '')}</b></div>
+      <div>${escHtml(p.concepto || '')}</div>
+      <div style="font-size:18px;font-weight:800;margin-top:4px;">${fmtMoneda(p.importe, 'ARS')}</div>
+      <div style="margin-top:6px;border-top:1px solid #bfdbfe;padding-top:6px;">Cobra: <b>${escHtml(d.titular)}</b> · CUIT ${_mpCuit(d.titular_cuit)}${d.es_tercero ? ' ' + _MP_TERCERO : ''}<br>${d.cbu ? 'CBU/CVU ' + d.cbu : 'Cuenta MP ' + escHtml(d.mp_email || '')}</div>
+    </div>
+    <label style="display:block;font-size:12px;font-weight:700;color:#0f172a;margin:12px 0 4px;">Fecha en que tiene que salir</label>
+    <input type="date" id="mp-mandar-fecha" value="${f}" min="${hoy}" style="width:100%;padding:9px 12px;border-radius:999px;border:1px solid var(--border);font-size:14px;box-sizing:border-box;">
+    <div style="display:flex;gap:8px;margin-top:16px;">
+      <button class="btn-secondary" style="border-radius:999px;padding:10px 16px;" onclick="_mpCerrar('mp-mandar')">Cancelar</button>
+      <button class="btn-primary" style="flex:1;border-radius:999px;background:#009ee3;" id="mp-mandar-ok" onclick="_mpMandarOk(${id})">Mandar a la bandeja</button>
+    </div>`);
+}
+async function _mpMandarOk(id) {
+  const b = document.getElementById('mp-mandar-ok'); const f = document.getElementById('mp-mandar-fecha').value || null;
+  b.disabled = true;
+  const { error } = await sb.rpc('tesoreria_mp_pago_cargar', { p_pendiente_id: id, p_fecha_pago: f });
+  if (error) { b.disabled = false; toast(_mpErr(error), true); return; }
+  _mpCerrar('mp-mandar'); toast('Quedó en la bandeja para que JP lo autorice');
+  await _mpRefrescar();
+}
+
+// La bandeja
+let _mpSel = new Set(), _mpPasar = new Set();
+function _mpAbrirBandeja() {
+  const hoy = _mpHoy();
+  _mpSel = new Set(_mp.firmante ? _mp.pagos.filter(m => m.estado === 'para_autorizar' && m.fecha_pago >= hoy).map(m => m.id) : []);
+  _mpPasar = new Set();
+  _mpModal('mp-bandeja', 780, '<div id="mp-bandeja-in"></div>');
+  _mpBandejaRender();
+}
+function _mpFila(m, grupo) {
+  const p = _mpPend(m), d = _mp.destinos.find(x => x.id === m.destino_id) || {};
+  const firmable = _mp.firmante && m.estado === 'para_autorizar';
+  const cambio = p.id && (+p.importe !== +m.importe || p.estado !== 'pendiente');
+  const chk = firmable && grupo !== 'venc' ? `<input type="checkbox" ${_mpSel.has(m.id) ? 'checked' : ''} onchange="_mpTilde(${m.id}, this.checked)" style="width:18px;height:18px;cursor:pointer;">` : '';
+  const puedeTocar = m.estado === 'para_autorizar' || (_mp.firmante && m.estado === 'autorizado');
+  return `<div style="display:grid;grid-template-columns:26px 1fr auto;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #e2e8f0;">
+    <div>${chk}</div>
+    <div style="min-width:0;">
+      <div style="font-weight:700;font-size:13.5px;color:#0f172a;">${escHtml(p.destinatario || d.proveedor_nombre || '')}</div>
+      <div style="font-size:12px;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(p.concepto || '')}</div>
+      <div style="font-size:12px;color:#334155;margin-top:2px;">Cobra <b>${escHtml(m.titular || d.titular || '')}</b> · ${_mpCuit(m.titular_cuit || d.titular_cuit)} · ${m.cbu || d.cbu || escHtml(m.mp_email || d.mp_email || '')}${d.es_tercero ? ' ' + _MP_TERCERO : ''}</div>
+      <div style="font-size:11.5px;color:#475569;margin-top:2px;">Sale el <b>${_mpFecha(m.fecha_pago)}</b> · cargó ${escHtml((m.cargado_por || '').split('@')[0])}${m.frenado_motivo ? ' · <span style="color:#b91c1c;font-weight:700;">no salió: ' + escHtml(m.frenado_motivo) + '</span>' : ''}${cambio ? ' · <span style="color:#b91c1c;font-weight:700;">el pago cambió desde que se cargó</span>' : ''}</div>
+      ${grupo === 'venc' && firmable ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+        <button class="btn-secondary" style="border-radius:999px;font-size:12px;font-weight:700;${_mpPasar.has(m.id) ? 'background:#16a34a;color:white;border-color:#16a34a;' : 'color:#166534;border-color:#86efac;'}" onclick="_mpPasarHoy(${m.id})">${_mpPasar.has(m.id) ? '✓ Va hoy' : 'Pagarlo hoy'}</button>
+        <button class="btn-secondary" style="border-radius:999px;font-size:12px;" onclick="_mpReprogramar(${m.id})">Reprogramar</button>
+        <button class="btn-secondary" style="border-radius:999px;font-size:12px;color:#b91c1c;border-color:#fca5a5;" onclick="_mpAnular(${m.id})">Sacar</button></div>` : ''}
+    </div>
+    <div style="text-align:right;">
+      <div style="font-weight:800;font-size:15px;color:#0f172a;font-variant-numeric:tabular-nums;">${fmtMoneda(m.importe, 'ARS')}</div>
+      ${puedeTocar && !(grupo === 'venc' && firmable) ? `<div style="display:flex;gap:4px;justify-content:flex-end;margin-top:4px;">
+        <button class="btn-secondary" style="border-radius:999px;font-size:11px;padding:3px 9px;" title="Cambiar la fecha" onclick="_mpReprogramar(${m.id})">Fecha</button>
+        <button class="btn-secondary" style="border-radius:999px;font-size:11px;padding:3px 9px;color:#b91c1c;border-color:#fca5a5;" title="Sacar de la bandeja" onclick="_mpAnular(${m.id})">Sacar</button></div>` : ''}
+    </div>
+  </div>`;
+}
+function _mpGrupo(n, titulo, color, items, grupo) {
+  if (!items.length) return '';
+  return `<div style="margin-top:14px;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;">
+    <div style="display:flex;justify-content:space-between;align-items:center;background:#e0f2fe;border-left:5px solid ${color};padding:9px 12px;">
+      <div style="font-weight:800;color:#0f172a;font-size:13.5px;"><span style="display:inline-block;background:${color};color:white;border-radius:999px;width:22px;height:22px;line-height:22px;text-align:center;font-size:12px;margin-right:8px;">${n}</span>${titulo} (${items.length})</div>
+      <div style="font-weight:800;color:#0f172a;font-size:13.5px;">${fmtMoneda(items.reduce((s, m) => s + +m.importe, 0), 'ARS')}</div>
+    </div>${items.map(m => _mpFila(m, grupo)).join('')}</div>`;
+}
+function _mpElegidos() {
+  const para = _mp.pagos.filter(m => m.estado === 'para_autorizar');
+  return [...new Set([..._mpSel, ..._mpPasar])].map(id => para.find(m => m.id === id)).filter(Boolean);
+}
+function _mpBandejaRender() {
+  const el = document.getElementById('mp-bandeja-in'); if (!el) return;
+  const hoy = _mpHoy();
+  const para = _mp.pagos.filter(m => m.estado === 'para_autorizar');
+  const venc = para.filter(m => m.fecha_pago < hoy), dehoy = para.filter(m => m.fecha_pago === hoy), prog = para.filter(m => m.fecha_pago > hoy);
+  const aut = _mp.pagos.filter(m => m.estado !== 'para_autorizar');
+  const eleg = _mpElegidos();
+  const tot = eleg.reduce((s, m) => s + +m.importe, 0);
+  const salenHoy = eleg.filter(m => m.fecha_pago <= hoy).reduce((s, m) => s + +m.importe, 0);
+  const cta = _mp.cfg && _mp.cfg.cuenta_id ? (_cuentasTodas.find(c => c.id === _mp.cfg.cuenta_id) || {}).nombre || ('cuenta ' + _mp.cfg.cuenta_id) : null;
+  let n = 0;
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+      <div><h2 style="margin:0;font-size:19px;color:#0f172a;">Pagos por Mercado Pago</h2>
+        <div style="font-size:12.5px;color:#334155;margin-top:2px;">${cta ? 'Salen de <b>' + escHtml(cta) + '</b>' : '<span style="color:#b91c1c;font-weight:700;">Falta elegir de qué cuenta salen</span>'}${_mp.cfg && _mp.cfg.tope_diario != null ? ' · tope por día ' + fmtMoneda(_mp.cfg.tope_diario, 'ARS') : ''}${_mp.cfg && _mp.cfg.es_prueba ? ' · <b>modo prueba: no se mueve plata</b>' : ''}
+        ${_mp.firmante ? ' · <a href="#" onclick="_mpConfig();return false;" style="color:#075985;font-weight:700;">' + (cta ? 'Cambiar' : 'Elegir') + '</a>' : ''}</div></div>
+      <button class="btn-secondary" style="border-radius:999px;" onclick="_mpCerrar('mp-bandeja')">Cerrar</button>
+    </div>
+    ${venc.length && _mp.firmante ? `<div style="background:#fee2e2;border-left:5px solid #dc2626;border-radius:14px;padding:11px 14px;margin-top:14px;color:#7f1d1d;font-size:13.5px;">
+      <b>${venc.length === 1 ? 'Se te venció 1 pago y quedó sin autorizar.' : 'Se te vencieron ' + venc.length + ' pagos y quedaron sin autorizar.'}</b> ¿${venc.length === 1 ? 'Lo' : 'Los'} paso para hoy?
+      <button class="btn-secondary" style="border-radius:999px;font-size:12px;font-weight:700;margin-left:8px;color:#166534;border-color:#86efac;" onclick="_mpPasarTodos()">Sí, ${venc.length === 1 ? 'pagarlo' : 'pagar todos'} hoy</button></div>` : ''}
+    ${!para.length && !aut.length ? '<div class="empty" style="padding:30px 0;">No hay pagos en la bandeja.</div>' : ''}
+    ${_mpGrupo(venc.length ? ++n : 0, 'Vencidos sin autorizar', '#dc2626', venc, 'venc')}
+    ${_mpGrupo(dehoy.length ? ++n : 0, 'Para hoy', '#0284c7', dehoy, 'hoy')}
+    ${_mpGrupo(prog.length ? ++n : 0, 'Programados', '#7c3aed', prog, 'prog')}
+    ${_mpGrupo(aut.length ? ++n : 0, 'Ya autorizados', '#16a34a', aut, 'aut')}
+    ${_mp.firmante && para.length ? `<div style="position:sticky;bottom:-20px;background:white;padding:14px 0 4px;margin-top:14px;border-top:2px solid #0f172a;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+      <div style="flex:1;min-width:200px;font-size:13px;color:#0f172a;">${eleg.length ? `<b>${eleg.length} ${eleg.length === 1 ? 'pago elegido' : 'pagos elegidos'}</b> · total <b style="font-size:17px;">${fmtMoneda(tot, 'ARS')}</b><br><span style="font-size:12px;color:#334155;">Salen hoy ${fmtMoneda(salenHoy, 'ARS')}${tot - salenHoy > 0.004 ? ' · quedan programados ' + fmtMoneda(tot - salenHoy, 'ARS') : ''}</span>` : 'Tildá los pagos que querés autorizar'}</div>
+      <button class="btn-primary" id="mp-firmar" style="width:auto;border-radius:999px;padding:12px 22px;background:#16a34a;" ${eleg.length && cta ? '' : 'disabled'} onclick="_mpFirmar()">Autorizar${eleg.length ? ' ' + eleg.length : ''}</button></div>` : ''}`;
+}
+function _mpTilde(id, on) { if (on) _mpSel.add(id); else _mpSel.delete(id); _mpBandejaRender(); }
+function _mpPasarHoy(id) { if (_mpPasar.has(id)) _mpPasar.delete(id); else _mpPasar.add(id); _mpBandejaRender(); }
+function _mpPasarTodos() { const hoy = _mpHoy(); _mp.pagos.filter(m => m.estado === 'para_autorizar' && m.fecha_pago < hoy).forEach(m => _mpPasar.add(m.id)); _mpBandejaRender(); }
+async function _mpFirmar() {
+  const eleg = _mpElegidos(); if (!eleg.length) return;
+  const ids = eleg.map(m => m.id);
+  const tot = Math.round(eleg.reduce((s, m) => s + +m.importe, 0) * 100) / 100;
+  const prueba = _mp.cfg && _mp.cfg.es_prueba;
+  if (!confirm(`Vas a autorizar ${ids.length} ${ids.length === 1 ? 'pago' : 'pagos'} por ${fmtMoneda(tot, 'ARS')}.\n\n${prueba ? 'MODO PRUEBA: no se mueve plata.' : 'Los de hoy salen ahora por Mercado Pago; los programados, el día indicado.'}\n\n¿Confirmás?`)) return;
+  const b = document.getElementById('mp-firmar'); if (b) b.disabled = true;
+  const { data, error } = await sb.rpc('tesoreria_mp_autorizar', { p_ids: ids, p_total_confirmado: tot, p_pasar_a_hoy: [..._mpPasar].filter(id => ids.includes(id)) });
+  if (error) { toast(_mpErr(error), true); await _mpRefrescar(); _mpBandejaRender(); return; }
+  toast(`Autorizaste ${data.autorizados} ${data.autorizados === 1 ? 'pago' : 'pagos'} por ${fmtMoneda(data.total, 'ARS')}`);
+  _mpSel = new Set(); _mpPasar = new Set();
+  await _mpRefrescar(); _mpBandejaRender();
+}
+async function _mpReprogramar(id) {
+  const m = _mp.pagos.find(x => x.id === id); if (!m) return;
+  const hoy = _mpHoy();
+  const v = prompt('¿Para qué fecha lo dejamos? (día/mes/año)', _mpFecha(m.fecha_pago > hoy ? m.fecha_pago : hoy));
+  if (!v) return;
+  const x = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/.exec(v.trim());
+  if (!x) { toast('No entendí la fecha. Escribila como 15/12/2026', true); return; }
+  const f = (x[3].length === 2 ? '20' + x[3] : x[3]) + '-' + x[2].padStart(2, '0') + '-' + x[1].padStart(2, '0');
+  const { error } = await sb.rpc('tesoreria_mp_pago_reprogramar', { p_id: id, p_fecha: f });
+  if (error) { toast(_mpErr(error), true); return; }
+  _mpPasar.delete(id); toast('Quedó para el ' + _mpFecha(f));
+  await _mpRefrescar(); _mpBandejaRender();
+}
+async function _mpAnular(id) {
+  if (!_mp.pagos.some(x => x.id === id)) return;
+  if (!confirm('¿Sacás este pago de la bandeja de Mercado Pago?\n\nEl pago sigue en Pendientes; solo deja de estar para pagar por acá.')) return;
+  const { error } = await sb.rpc('tesoreria_mp_pago_anular', { p_id: id });
+  if (error) { toast(_mpErr(error), true); return; }
+  _mpSel.delete(id); _mpPasar.delete(id); toast('Lo saqué de la bandeja');
+  await _mpRefrescar(); _mpBandejaRender();
+}
+function _mpConfig() {
+  const cs = _cuentasTodas.filter(c => c.tipo === 'mp' && c.moneda === 'ARS');
+  _mpModal('mp-config', 420, `
+    <h2 style="margin:0 0 12px;font-size:18px;color:#0f172a;">De dónde salen los pagos</h2>
+    <label style="display:block;font-size:12px;font-weight:700;color:#0f172a;margin-bottom:4px;">Cuenta de Mercado Pago</label>
+    <select id="mp-cfg-cta" style="width:100%;padding:9px 12px;border-radius:999px;border:1px solid var(--border);font-size:14px;">
+      <option value="">Elegí la cuenta…</option>${cs.map(c => `<option value="${c.id}" ${_mp.cfg && _mp.cfg.cuenta_id === c.id ? 'selected' : ''}>${escHtml(c.nombre)}</option>`).join('')}</select>
+    <label style="display:block;font-size:12px;font-weight:700;color:#0f172a;margin:12px 0 4px;">Tope por día (vacío = sin tope)</label>
+    <input id="mp-cfg-tope" inputmode="decimal" value="${_mp.cfg && _mp.cfg.tope_diario != null ? _mp.cfg.tope_diario : ''}" placeholder="Ej.: 50000000" style="width:100%;padding:9px 12px;border-radius:999px;border:1px solid var(--border);font-size:14px;box-sizing:border-box;">
+    <div style="display:flex;gap:8px;margin-top:16px;">
+      <button class="btn-secondary" style="border-radius:999px;padding:10px 16px;" onclick="_mpCerrar('mp-config')">Cancelar</button>
+      <button class="btn-primary" style="flex:1;border-radius:999px;" onclick="_mpConfigOk()">Guardar</button></div>`);
+}
+async function _mpConfigOk() {
+  const c = document.getElementById('mp-cfg-cta').value, t = document.getElementById('mp-cfg-tope').value.replace(/\./g, '').replace(',', '.').trim();
+  if (t && !(+t > 0)) { toast('El tope tiene que ser un número mayor a cero', true); return; }
+  const { error } = await sb.rpc('tesoreria_mp_config_guardar', { p_cuenta_id: c ? +c : null, p_tope_diario: t ? +t : null });
+  if (error) { toast(_mpErr(error), true); return; }
+  _mpCerrar('mp-config'); toast('Guardado'); await _mpRefrescar(); _mpBandejaRender();
+}
+
+// Altas de proveedores pedidas desde Compras: las autoriza solo JP (funciones de Compras)
+function _mpAbrirAltas() { _mpModal('mp-altas', 720, '<div id="mp-altas-in"></div>'); _mpAltasRender(); }
+function _mpAltasRender() {
+  const el = document.getElementById('mp-altas-in'); if (!el) return;
+  const altas = _mp.altas || [];
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+      <div><h2 style="margin:0;font-size:19px;color:#0f172a;">Altas de proveedores para autorizar</h2>
+        <div style="font-size:12.5px;color:#334155;margin-top:2px;">Las cargó administración en Compras. Hasta que las autorices no se les puede pagar.</div></div>
+      <button class="btn-secondary" style="border-radius:999px;" onclick="_mpCerrar('mp-altas')">Cerrar</button>
+    </div>
+    ${!altas.length ? '<div class="empty" style="padding:30px 0;">No hay altas esperando.</div>' : `<div style="margin-top:14px;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;">${altas.map((a, i) => `
+      <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #e2e8f0;">
+        <div style="min-width:0;">
+          <div style="font-weight:700;font-size:13.5px;color:#0f172a;">${escHtml(a.nombre || '')} <span style="font-weight:500;color:#334155;">· ${a.es_exterior ? 'del exterior' + (a.pais ? ' (' + escHtml(a.pais) + ')' : '') : 'CUIT ' + _mpCuit(a.cuit)}</span></div>
+          <div style="font-size:12.5px;color:#0f172a;margin-top:2px;">${a.arca ? escHtml(a.arca) : '<span style="color:#b91c1c;font-weight:700;">Sin dato de ARCA</span>'}</div>
+          <div style="font-size:12px;color:#334155;margin-top:2px;">${[a.cond_iva, a.domicilio].filter(Boolean).map(escHtml).join(' · ')}</div>
+          <div style="font-size:11.5px;color:#475569;margin-top:2px;">Pidió ${escHtml((a.pedida_por || '').split('@')[0])}${a.pedida_at ? ' el ' + new Date(a.pedida_at).toLocaleDateString('es-AR') : ''}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+          <button class="btn-secondary" style="border-radius:999px;font-weight:700;color:#166534;border-color:#86efac;" onclick="_mpAltaResolver(${i}, true)">Autorizar</button>
+          <button class="btn-secondary" style="border-radius:999px;color:#b91c1c;border-color:#fca5a5;" onclick="_mpAltaResolver(${i}, false)">Rechazar</button>
+        </div></div>`).join('')}</div>`}`;
+}
+async function _mpAltaResolver(i, aprobar) {
+  const a = (_mp.altas || [])[i]; if (!a) return;
+  let motivo = null;
+  if (aprobar) { if (!confirm(`¿Autorizás el alta de ${a.nombre}${a.cuit ? ' (CUIT ' + _mpCuit(a.cuit) + ')' : ''}?\n\nDesde ahora se le va a poder pagar.`)) return; }
+  else { motivo = (prompt('¿Por qué rechazás el alta? (obligatorio; el proveedor queda inactivo)', '') || '').trim(); if (!motivo) return; }
+  const { error } = await sb.rpc('compras_proveedor_alta_resolver', { p_codigo: a.codigo, p_aprobar: aprobar, p_motivo: motivo });
+  if (error) { toast(_mpErr(error), true); return; }
+  toast(aprobar ? 'Alta autorizada' : 'Alta rechazada'); await _mpRefrescar(); _mpAltasRender();
+}
+
+// Cuentas de cobro
+function _mpAbrirCuentas() { _mpModal('mp-cuentas', 760, '<div id="mp-cuentas-in"></div>'); _mpCuentasRender(); }
+function _mpCuentasRender() {
+  const el = document.getElementById('mp-cuentas-in'); if (!el) return;
+  const pend = _mp.destinos.filter(d => !d.aprobado_at), ok = _mp.destinos.filter(d => d.aprobado_at);
+  const fila = d => `<div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #e2e8f0;">
+    <div style="min-width:0;">
+      <div style="font-weight:700;font-size:13.5px;color:#0f172a;">${escHtml(d.proveedor_nombre || '')} <span style="font-weight:500;color:#334155;">· CUIT ${_mpCuit(d.proveedor_cuit)}</span></div>
+      <div style="font-size:12.5px;color:#0f172a;margin-top:2px;">Cobra <b>${escHtml(d.titular)}</b> · CUIT ${_mpCuit(d.titular_cuit)} ${d.es_tercero ? '<span style="background:#fee2e2;color:#991b1b;padding:1px 8px;border-radius:10px;font-size:10px;font-weight:700;">LA CUENTA ES DE OTRO TITULAR</span>' : '<span style="background:#dcfce7;color:#166534;padding:1px 8px;border-radius:10px;font-size:10px;font-weight:700;">MISMO CUIT QUE EL PROVEEDOR</span>'}</div>
+      <div style="font-size:12.5px;color:#334155;margin-top:2px;">${d.cbu ? 'CBU/CVU ' + d.cbu : 'Cuenta Mercado Pago ' + escHtml(d.mp_email || '')}${d.alias ? ' · alias ' + escHtml(d.alias) : ''}</div>
+      <div style="font-size:11.5px;color:#475569;margin-top:2px;">Cargó ${escHtml((d.cargado_por || '').split('@')[0])} el ${new Date(d.cargado_at).toLocaleDateString('es-AR')}${d.origen ? ' · ' + escHtml(d.origen) : ''}${d.aprobado_at ? ' · aprobada el ' + new Date(d.aprobado_at).toLocaleDateString('es-AR') : ''}</div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+      ${!d.aprobado_at && _mp.firmante ? `<button class="btn-secondary" style="border-radius:999px;font-weight:700;color:#166534;border-color:#86efac;" onclick="_mpCuentaResolver(${d.id}, true)">Aprobar</button>
+        <button class="btn-secondary" style="border-radius:999px;color:#b91c1c;border-color:#fca5a5;" onclick="_mpCuentaResolver(${d.id}, false)">Rechazar</button>` : ''}
+      ${!d.aprobado_at && !_mp.firmante ? '<span style="background:#fef3c7;color:#92400e;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;">ESPERA A JP</span>' : ''}
+      ${d.aprobado_at ? `<button class="btn-secondary" style="border-radius:999px;font-size:12px;" onclick="_mpCambiarCuenta(${d.id})">Cambiar</button>` : ''}
+    </div></div>`;
+  const grupo = (n, t, col, items) => items.length ? `<div style="margin-top:14px;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;">
+    <div style="background:#e0f2fe;border-left:5px solid ${col};padding:9px 12px;font-weight:800;color:#0f172a;font-size:13.5px;"><span style="display:inline-block;background:${col};color:white;border-radius:999px;width:22px;height:22px;line-height:22px;text-align:center;font-size:12px;margin-right:8px;">${n}</span>${t} (${items.length})</div>${items.map(fila).join('')}</div>` : '';
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:220px;"><h2 style="margin:0;font-size:19px;color:#0f172a;">Cuentas de cobro de proveedores</h2>
+        <div style="font-size:12.5px;color:#334155;margin-top:2px;">A dónde se le paga a cada proveedor. Toda cuenta nueva o cambiada la aprueba JP antes de poder usarla.</div></div>
+      <div style="display:flex;gap:6px;"><button class="btn-primary" style="width:auto;border-radius:999px;padding:8px 16px;font-size:13px;" onclick="_mpAbrirFormCuenta({})">+ Cargar cuenta</button>
+      <button class="btn-secondary" style="border-radius:999px;" onclick="_mpCerrar('mp-cuentas')">Cerrar</button></div>
+    </div>
+    ${!_mp.destinos.length ? '<div class="empty" style="padding:30px 0;">Todavía no hay cuentas de cobro cargadas.</div>' : ''}
+    ${grupo(1, 'Esperan aprobación', '#d97706', pend)}${grupo(pend.length ? 2 : 1, 'Aprobadas', '#16a34a', ok)}`;
+}
+function _mpCambiarCuenta(id) {
+  const d = _mp.destinos.find(x => x.id === id); if (!d) return;
+  _mpAbrirFormCuenta({ cuit: d.proveedor_cuit, nombre: d.proveedor_nombre, codigo: d.proveedor_codigo, cambio: true });
+}
+async function _mpCuentaResolver(id, aprobar) {
+  const d = _mp.destinos.find(x => x.id === id); if (!d) return;
+  let motivo = null;
+  if (aprobar) {
+    if (!confirm(`Vas a aprobar que a ${d.proveedor_nombre || 'este proveedor'} se le pague en la cuenta de:\n\n${d.titular} · CUIT ${_mpCuit(d.titular_cuit)}\n${d.cbu ? 'CBU/CVU ' + d.cbu : d.mp_email}\n${d.es_tercero ? '\nATENCIÓN: la cuenta NO es del proveedor, es de otro titular.\n' : ''}\n¿Confirmás?`)) return;
+  } else { motivo = prompt('¿Por qué la rechazás? (lo ve quien la cargó)', ''); if (motivo === null) return; }
+  const { error } = await sb.rpc('tesoreria_pago_destino_resolver', { p_id: id, p_aprobar: aprobar, p_motivo: motivo });
+  if (error) { toast(_mpErr(error), true); return; }
+  toast(aprobar ? 'Cuenta aprobada' : 'Cuenta rechazada'); await _mpRefrescar(); _mpCuentasRender();
+}
+function _mpAbrirFormCuenta(o) {
+  o = o || {};
+  const inp = 'width:100%;padding:9px 12px;border-radius:999px;border:1px solid var(--border);font-size:14px;box-sizing:border-box;';
+  const lab = 'display:block;font-size:12px;font-weight:700;color:#0f172a;margin:10px 0 4px;';
+  _mpModal('mp-cuenta-form', 480, `
+    <h2 style="margin:0 0 4px;font-size:18px;color:#0f172a;">${o.cambio ? 'Cambiar la cuenta de cobro' : 'Cargar cuenta de cobro'}</h2>
+    <div style="font-size:13px;color:#334155;">${o.aviso ? escHtml(o.aviso) : 'Queda esperando la aprobación de JP.'}${o.cambio ? ' <b>La cuenta actual deja de valer en cuanto guardes.</b>' : ''}</div>
+    <input type="hidden" id="mpc-cod" value="${escHtml(o.codigo || '')}">
+    <label style="${lab}">Proveedor</label><input id="mpc-nom" value="${escHtml(o.nombre || '')}" style="${inp}" placeholder="Razón social">
+    <label style="${lab}">CUIT del proveedor</label><input id="mpc-cuit" value="${escHtml(_mpCuit(o.cuit || ''))}" inputmode="numeric" style="${inp}" placeholder="30-12345678-9" oninput="_mpFormTercero()">
+    <label style="${lab}">CBU o CVU (22 números)</label><input id="mpc-cbu" inputmode="numeric" maxlength="26" style="${inp}" placeholder="0000000000000000000000" oninput="_mpFormCbu()">
+    <div id="mpc-cbu-msg" style="font-size:12px;margin-top:3px;min-height:16px;"></div>
+    <label style="${lab}">Titular de la cuenta (como figura en el banco)</label><input id="mpc-tit" style="${inp}" placeholder="Nombre o razón social del dueño de la cuenta">
+    <label style="${lab}">CUIT del titular de la cuenta</label><input id="mpc-titcuit" inputmode="numeric" style="${inp}" placeholder="Si la cuenta es del proveedor, el mismo CUIT" oninput="_mpFormTercero()">
+    <div id="mpc-tercero" style="font-size:12px;margin-top:3px;min-height:16px;"></div>
+    <label style="${lab}">Tipo de cuenta</label>
+    <select id="mpc-tipo" style="${inp}"><option value="checking_account">Cuenta corriente</option><option value="savings_account">Caja de ahorro</option></select>
+    <label style="${lab}">Alias (opcional, solo de referencia)</label><input id="mpc-alias" style="${inp}">
+    <label style="${lab}">De dónde sacaste el dato</label><input id="mpc-origen" style="${inp}" placeholder="Factura, mail del proveedor, agenda del banco…">
+    <div style="display:flex;gap:8px;margin-top:16px;">
+      <button class="btn-secondary" style="border-radius:999px;padding:10px 16px;" onclick="_mpCerrar('mp-cuenta-form')">Cancelar</button>
+      <button class="btn-primary" style="flex:1;border-radius:999px;" id="mpc-ok" onclick="_mpFormCuentaOk()">Guardar para que JP la apruebe</button></div>`);
+}
+function _mpCbuValido(c) {
+  if (!/^\d{22}$/.test(c)) return false;
+  const d = c.split('').map(Number), w1 = [7, 1, 3, 9, 7, 1, 3], w2 = [3, 9, 7, 1, 3, 9, 7, 1, 3, 9, 7, 1, 3];
+  let s = 0; for (let i = 0; i < 7; i++) s += d[i] * w1[i];
+  if ((10 - s % 10) % 10 !== d[7]) return false;
+  s = 0; for (let i = 0; i < 13; i++) s += d[8 + i] * w2[i];
+  return (10 - s % 10) % 10 === d[21];
+}
+function _mpFormCbu() {
+  const c = document.getElementById('mpc-cbu').value.replace(/\D/g, ''), m = document.getElementById('mpc-cbu-msg');
+  if (!c) { m.textContent = ''; return; }
+  if (c.length < 22) { m.style.color = '#475569'; m.textContent = `Van ${c.length} de 22 números`; return; }
+  const ok = _mpCbuValido(c); m.style.color = ok ? '#166534' : '#b91c1c';
+  m.textContent = ok ? '✓ El número es válido' : '✗ Ese número no es válido: revisá que no falte ni sobre un dígito';
+}
+function _mpFormTercero() {
+  const a = document.getElementById('mpc-cuit').value.replace(/\D/g, ''), b = document.getElementById('mpc-titcuit').value.replace(/\D/g, ''), m = document.getElementById('mpc-tercero');
+  if (a.length !== 11 || b.length !== 11) { m.textContent = ''; return; }
+  m.style.color = a === b ? '#166534' : '#b91c1c';
+  m.textContent = a === b ? '✓ La cuenta es del mismo proveedor' : '⚠ La cuenta es de OTRO titular: JP lo va a ver marcado al aprobar';
+}
+async function _mpFormCuentaOk() {
+  const g = id => document.getElementById(id).value.trim();
+  const cbu = g('mpc-cbu').replace(/\D/g, '');
+  if (!g('mpc-nom')) { toast('Falta el nombre del proveedor', true); return; }
+  if (g('mpc-cuit').replace(/\D/g, '').length !== 11) { toast('El CUIT del proveedor tiene que tener 11 números', true); return; }
+  if (!_mpCbuValido(cbu)) { toast('Revisá el CBU/CVU: no es válido', true); return; }
+  if (!g('mpc-tit')) { toast('Falta el titular de la cuenta', true); return; }
+  if (g('mpc-titcuit').replace(/\D/g, '').length !== 11) { toast('El CUIT del titular tiene que tener 11 números', true); return; }
+  const b = document.getElementById('mpc-ok'); b.disabled = true;
+  const { error } = await sb.rpc('tesoreria_pago_destino_cargar', {
+    p_proveedor_cuit: g('mpc-cuit'), p_proveedor_nombre: g('mpc-nom'), p_titular: g('mpc-tit'), p_titular_cuit: g('mpc-titcuit'),
+    p_cbu: cbu, p_alias: g('mpc-alias') || null, p_mp_email: null, p_tipo_cuenta: g('mpc-tipo'), p_origen: g('mpc-origen') || null, p_proveedor_codigo: g('mpc-cod') || null });
+  if (error) { b.disabled = false; toast(_mpErr(error), true); return; }
+  _mpCerrar('mp-cuenta-form'); toast('Cuenta cargada: espera la aprobación de JP');
+  await _mpRefrescar(); _mpCuentasRender();
+}
+
 async function renderPagosPendientes(soloFiltro) {
   const cont = document.getElementById('contenido');
   if (!soloFiltro) {
@@ -4443,6 +4844,7 @@ async function renderPagosPendientes(soloFiltro) {
   const { data, error } = await q;
   if (error) { cont.innerHTML = `<div class="empty">${_tesErrHtml(error, 'No se pudo cargar')}</div>`; return; }
   _pagosPendientesCache = data || [];
+  await _mpCargar();   // (4-dic) bandeja de Mercado Pago
   }
   // (26-oct) Pagos en partes: las partes (parte_de) no se listan sueltas, viven en la ficha del padre
   let cacheFiltrado = _pagosPendientesCache.filter(p => !p.parte_de);
@@ -4479,7 +4881,7 @@ async function renderPagosPendientes(soloFiltro) {
   _ppVisibles = (grupos._orden ? ['_orden'] : ['vencido','hoy','esta_semana','este_mes','futuro','entrega','pagado','cancelado'])
     .map(u => ({ u, items: grupos[u] || [] })).filter(g => g.items.length);
 
-  cont.innerHTML = `<div style="padding:16px;">
+  cont.innerHTML = `<div style="padding:16px;">${_mpPanelHtml()}
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
       <div style="flex:1;min-width:180px;background:white;border-radius:10px;padding:14px;box-shadow:var(--shadow);">
         <div style="font-size:11px;color:var(--muted);text-transform:uppercase;font-weight:600;">A pagar</div>
@@ -4690,7 +5092,7 @@ function renderPagoItem(p) {
     ? `<button class="btn-secondary" style="font-size:12px;padding:5px 10px;color:#16a34a;border-color:#86efac;font-weight:700;" onclick="event.stopPropagation();confirmarMatchPago(${p.id}, ${p.movimiento_id || 'null'})">✓ Sí, pagado</button>
        <button class="btn-secondary" style="font-size:12px;padding:5px 10px;" onclick="event.stopPropagation();rechazarMatchPago(${p.id})">✗ No es</button>`
     : p.estado === 'pendiente'
-    ? `<button class="btn-secondary" style="font-size:12px;padding:5px 10px;color:#16a34a;border-color:#86efac;" onclick="event.stopPropagation();marcarComoPagado(${p.id})">✓ Pagado</button>
+    ? `${_mpBotonFila(p)}<button class="btn-secondary" style="font-size:12px;padding:5px 10px;color:#16a34a;border-color:#86efac;" onclick="event.stopPropagation();marcarComoPagado(${p.id})">✓ Pagado</button>
        <button class="btn-secondary" style="font-size:12px;padding:5px 10px;" onclick="event.stopPropagation();abrirEditarPago(${p.id})">✏️</button>
        <button class="btn-secondary" style="font-size:12px;padding:5px 10px;color:#dc2626;border-color:#fca5a5;" onclick="event.stopPropagation();cancelarPago(${p.id})">✗</button>`
     : `<button class="btn-secondary" style="font-size:12px;padding:5px 10px;" onclick="event.stopPropagation();abrirEditarPago(${p.id})">Ver</button>`;
@@ -4703,7 +5105,7 @@ function renderPagoItem(p) {
     <div style="min-width:0;">
       <div style="font-weight:600;font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(p.concepto)}</div>
       <div style="font-size:11px;color:var(--muted);margin-top:2px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-        <span>${cat}</span><span>·</span><span>${medio}</span>${localBadge}${recurrenteBadge}${estadoBadge}${entregaBadge}
+        <span>${cat}</span><span>·</span><span>${medio}</span>${localBadge}${recurrenteBadge}${estadoBadge}${entregaBadge}${_mpBadgeFila(p)}
       </div>${barra}
     </div>
     <div style="font-weight:700;font-size:15px;color:${colorImp};text-align:right;font-variant-numeric:tabular-nums;">${labelImp}${fmtMoneda(Math.abs(esParcial ? +p.importe_falta : +p.importe), p.moneda)}${esParcial ? `<div style="font-size:10px;color:var(--muted);font-weight:500;">de ${fmtMoneda(p.importe, p.moneda)}</div>` : ''}</div>
@@ -5934,7 +6336,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=65"></script>
+<script src="manual.js?v=66"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
