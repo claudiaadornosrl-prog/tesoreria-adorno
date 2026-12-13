@@ -3468,9 +3468,6 @@ async function renderCargarComprobante() {
               <button type="button" id="resp-deposito" class="btn-secondary" style="flex:1;" onclick="setRespaldo('deposito')">🏦 Depósito bancario</button>` : ''}
             </div>
           </div>
-          ${(conRecibo && reciboAut) ? `<div class="form-row full" id="row-aut-aviso" style="display:none;background:#fef3c7;padding:10px 14px;border-radius:18px;font-size:12px;color:#92400e;line-height:1.5;">
-            🔐 <b>El recibo lo autoriza la encargada o la cajera del local</b> (quien tenga «Hacer un recibo» habilitado en el Hub). Al tocar <b>Emitir recibo</b>: ${session.carasActivas ? 'si está adelante de la compu, la cámara la reconoce sola (no se ve el video); si no está en el local, ' : 'si no está en el local, '}le llega un aviso al celu para aceptar; y si no, puede poner acá su usuario y clave. Después se baja el PDF para firmar.
-          </div>` : ''}
           <div class="form-row full" id="row-factura">
             <label id="lbl-adjunto">Foto o PDF de la factura</label>
             <div class="tes-adj"><button type="button" onclick="document.getElementById('f-factura').click()" title="Elegir la foto o el PDF (en el celu, sacarle foto)">📎 Adjuntar</button></div>${_escFila()}
