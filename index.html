@@ -711,6 +711,12 @@ body { margin: 0; font-family: 'URW Gothic', -apple-system, BlinkMacSystemFont, 
 .btn-icon { background: white; border: 1px solid var(--border); padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; }
 .btn-secondary { background: white; color: var(--text); border: 1px solid var(--border); padding: 8px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .btn-secondary:hover { background: #f3f4f6; }
+/* (13-dic) botón Escanear, al lado de la foto o el PDF */
+.tes-esc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; font-weight: 600; color: #1f2937; }
+.tes-esc:empty { display: none; }
+.tes-esc button { border: 1px solid #f59e0b; background: #fef3c7; color: #78350f; border-radius: 999px; padding: 7px 16px; font: inherit; cursor: pointer; }
+.tes-esc button:hover { background: #fde68a; }
+.tes-esc button.no { background: #fff; border-color: #9ca3af; color: #374151; }
 
 /* Nav tabs (unificadas dentro del header) */
 .tabs { display: flex; gap: 2px; overflow-x: auto; flex: 1; margin: 0 10px; justify-content: flex-end; align-items: center; scrollbar-width: none; }
@@ -2942,6 +2948,7 @@ async function abrirEditarMov(id) {
       <div class="form-row" id="em-fila-archivo" style="${(m.respaldo_tipo === 'factura' || m.respaldo_tipo === 'deposito') ? '' : 'display:none;'}">
         <label id="em-lbl-archivo">${m.respaldo_tipo === 'deposito' ? 'Comprobante de depósito' : 'Factura'} ${m.respaldo_rechazado_at && !m.factura_path ? '<span style="color:#dc2626;">— RECHAZADO: ' + escHtml(m.respaldo_rechazo_motivo || '') + '</span>' : '(reemplazar)'}</label>
         <input type="file" id="em-factura" accept="image/*,application/pdf" capture="environment">
+        ${_escFila()}
         <div style="font-size:11px;color:var(--muted);margin-top:4px;">${m.factura_path ? 'Si adjuntás uno nuevo, reemplaza al actual y vuelve a entrar al circuito.' : 'Adjuntá la foto o el PDF correcto.'}</div>
       </div>
       <div style="font-size:11px;color:var(--muted);margin:8px 0 12px;">
@@ -2981,6 +2988,7 @@ function _editRespaldoCambio() {
 }
 
 async function guardarEditMov(id) {
+  if (_escEsperando('em-factura')) return;
   if (!(await _hubExigirCorregir(id, 'corregir'))) return;   // (14-nov) permisos del Hub + 📷 registra quién
   try {
     const patch = {
@@ -3364,6 +3372,7 @@ function renderCargar() {
             <label id="lbl-adjunto">Foto o PDF de la factura</label>
             <input type="file" id="f-factura" accept="image/*,application/pdf" capture="environment"
                    style="width:100%;padding:10px;border:2px dashed var(--border);border-radius:8px;background:#f9fafb;">
+            ${_escFila()}
             <div style="font-size:11px;color:var(--muted);margin-top:4px;">
               <span id="aviso-adjunto">📁 La factura queda archivada sola en el OneDrive, en CONTABILIZAR › 1 - SIN CONTABILIZAR, para que administración la contabilice.</span>
             </div>
@@ -3446,6 +3455,7 @@ async function renderCargarComprobante() {
             <label id="lbl-adjunto">Foto o PDF de la factura</label>
             <input type="file" id="f-factura" accept="image/*,application/pdf" capture="environment"
                    style="width:100%;padding:10px;border:2px dashed var(--border);border-radius:8px;background:#f9fafb;">
+            ${_escFila()}
             <div style="font-size:11px;color:var(--muted);margin-top:4px;"><span id="aviso-adjunto"></span></div>
           </div>
         </div>
@@ -3947,6 +3957,7 @@ async function guardarMovimiento() {
   const categoriaId = parseInt(document.getElementById('f-categoria').value) || null;
   const desc = document.getElementById('f-descripcion').value.trim() || null;
   if (!fecha || !importeAbs || !cuentaId) { toast('Completá fecha, importe y cuenta', true); return; }
+  if (_tipoCarga === 'egreso' && (_respaldoCarga === 'factura' || _respaldoCarga === 'deposito') && _escEsperando('f-factura')) return;
   // (7-sep, JP) la observación es obligatoria como el resto de los campos
   if (_tipoCarga !== 'transferencia' && (!desc || desc.length < 3)) {
     toast('Completá la descripción / observación del movimiento', true);
@@ -5957,6 +5968,112 @@ document.addEventListener('change', ev => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════
+// ESCANEAR EL TICKET (v178, 13-dic-2026, JP: «que pongamos el mismo botón… no quiero sacar el de adjuntar, sino sumarle
+// este»). Usa lo mismo que Clientes › Correo: la carpeta del escáner que esa computadora ya tiene conectada (los módulos
+// comparten el navegador, así que no hay que conectarla de nuevo) y el programita escaner_clientes.ps1 de la Terminal.
+// Acá se deja «escanear.pedido»; el PDF que aparece se pone en «Foto o PDF» como si lo hubieran elegido a mano, y se
+// borra de la carpeta. Un movimiento lleva UN archivo: por eso siempre es un solo PDF (no se ofrece «Múltiple»).
+// «escanear.quien» lleva un código propio: así Clientes, abierto acá o en otra compu, no lo toma para un mail.
+// ═══════════════════════════════════════════════════════════════════════
+const ESC_OK = typeof window.showDirectoryPicker === 'function';
+const ESC_PC = (() => { try { let v = localStorage.getItem('tes_esc_pc'); if (!v) { v = 'tes-' + Math.random().toString(36).slice(2, 10); localStorage.setItem('tes_esc_pc', v); } return v; } catch (_) { return 'tes-' + Math.random().toString(36).slice(2, 10); } })();
+let _escDir = null, _escMenu = false, _escPide = null;   // _escPide: { input, caras } mientras se escanea
+const _escPausa = ms => new Promise(r => setTimeout(r, ms));
+async function _escLeerDir() {
+  const db = await new Promise((ok, mal) => { const r = indexedDB.open('crm_cor_escaner', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+  try { return await new Promise(ok => { const q = db.transaction('kv').objectStore('kv').get('dir'); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }); } finally { db.close(); }
+}
+// el lugar del botón en el formulario: queda vacío si esta computadora no tiene el escáner conectado (celulares, casa)
+function _escFila() {
+  if (!ESC_OK) return '';
+  _escMenu = false;
+  _escLeerDir().then(h => { _escDir = h; _escPintar(); }).catch(e => console.warn('[escáner]', e));
+  return '<div class="tes-esc"></div>';
+}
+function _escPintar() {
+  document.querySelectorAll('.tes-esc').forEach(el => {
+    const input = el.parentElement.querySelector('input[type="file"]');
+    if (!_escDir || !input) { el.innerHTML = ''; return; }
+    if (_escPide) el.innerHTML = _escPide.input === input ? '<span class="spinner"></span> Escaneando… el archivo aparece acá cuando termina' : '';
+    else if (_escMenu) el.innerHTML = '🖨️ Escanear: <button type="button" onclick="escPedir(this, 1)">1 cara</button><button type="button" onclick="escPedir(this, 2)">2 caras</button><button type="button" class="no" onclick="_escMenu = false; _escPintar()">Cerrar</button>';
+    else el.innerHTML = '<button type="button" onclick="escAbrir()" title="Escanear el ticket o la factura y dejarlo adjunto acá (la hoja va boca abajo)">🖨️ Escanear</button>';
+  });
+}
+// el navegador puede haber soltado el permiso de la carpeta (pasa al reabrir): se vuelve a pedir con el mismo toque
+async function escAbrir() {
+  try {
+    const op = { mode: 'readwrite' };
+    if ((await _escDir.queryPermission(op)) !== 'granted' && (await _escDir.requestPermission(op)) !== 'granted') {
+      toast('Para escanear hay que tocar «Permitir» en el cartel del navegador', true); return;
+    }
+    _escMenu = true; _escPintar();
+  } catch (e) { toast('No se pudo abrir la carpeta del escáner. Fijate que la computadora del escáner esté prendida y probá de nuevo.', true); console.warn('[escáner]', e); }
+}
+// true si hay un escaneo en camino para ese formulario (no se guarda hasta que llegue)
+function _escEsperando(id) {
+  if (!_escPide || _escPide.input !== document.getElementById(id)) return false;
+  toast('Esperá a que termine el escaneo y después guardá', true); return true;
+}
+async function _escArchivo(n) { try { return await (await _escDir.getFileHandle(n)).getFile(); } catch (_) { return null; } }
+async function _escEscribir(n, txt) { const w = await (await _escDir.getFileHandle(n, { create: true })).createWritable(); await w.write(txt); await w.close(); }
+async function _escSacar(n) { try { await _escDir.removeEntry(n); } catch (_) {} }
+async function _escPdfs() { const r = []; for await (const [n, h] of _escDir.entries()) if (h.kind === 'file' && /\.pdf$/i.test(n)) r.push(n); return r; }
+async function escPedir(btn, caras) {
+  if (_escPide || !_escDir) return;
+  const input = btn.closest('.tes-esc').parentElement.querySelector('input[type="file"]');
+  _escPide = { input, caras }; _escMenu = false; _escPintar();
+  let mio = false;   // dejé mi marca en la carpeta: la saco al terminar
+  try {
+    const vivo = await _escArchivo('escanear.vivo');
+    if (!vivo || Date.now() - vivo.lastModified > 90000) throw new Error('El escáner no contesta. Fijate que el escáner y la computadora donde está enchufado estén prendidos, y probá de nuevo.');
+    const q = await _escArchivo('escanear.quien');
+    if (q && Date.now() - q.lastModified < 45000 && (await q.text()).trim() !== ESC_PC) throw new Error('El escáner se está usando para otra cosa. Esperá unos segundos y probá de nuevo.');
+    const antes = new Set(await _escPdfs());
+    await _escSacar('escanear.error');
+    await _escEscribir('escanear.quien', ESC_PC); mio = true;
+    for (let i = 0, creado = false; ; i++) {   // Chrome a veces corta la escritura del pedido: se reintenta, salvo que el programita ya lo haya tomado
+      try {
+        const fh = await _escDir.getFileHandle('escanear.pedido', { create: true }); creado = true;
+        const w = await fh.createWritable(); await w.write(String(caras)); await w.close(); break;
+      } catch (e) {
+        await _escPausa(600);
+        if (creado && !(await _escArchivo('escanear.pedido'))) break;   // ya no está: lo tomó
+        if (i >= 2) { await _escSacar('escanear.pedido'); throw new Error('No se pudo pedir el escaneo. Probá de nuevo.'); }
+      }
+    }
+    const t0 = Date.now(); let nombre = '', firma = '', file = null, fallas = 0;
+    while (!file) {
+      await _escPausa(1500);
+      try {
+        const err = await _escArchivo('escanear.error');
+        if (err) { const tx = (await err.text()).trim(); await _escSacar('escanear.error'); throw Object.assign(new Error(tx || 'No se pudo escanear'), { esc: 1 }); }
+        const n = (await _escPdfs()).filter(x => !antes.has(x)).sort()[0];
+        const f = n && await _escArchivo(n);
+        if (f && f.size) {
+          const fi = n + '|' + f.size + '|' + f.lastModified;
+          if (fi === firma) { file = new File([await f.arrayBuffer()], n, { type: 'application/pdf' }); nombre = n; } else firma = fi;   // dos veces igual: ya terminó de escribirse
+        }
+        fallas = 0;
+      } catch (e) { if (e.esc || ++fallas >= 5) throw e; }   // un tropiezo suelto de la red no corta el escaneo
+      if (file) break;
+      if (Date.now() - t0 > 30000 && await _escArchivo('escanear.pedido')) { await _escSacar('escanear.pedido'); throw new Error('El escáner no contestó. Fijate que esté prendido y probá de nuevo.'); }
+      if (Date.now() - t0 > 180000) throw new Error('El escaneo tardó demasiado y no llegó ningún archivo. Probá de nuevo.');
+    }
+    if (!input.isConnected) { await _escSacar(nombre); toast('El escaneo llegó, pero ya habías cerrado ese comprobante: volvé a escanearlo', true); return; }
+    const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files;
+    await _escSacar(nombre);   // ya está en el formulario: fuera de la carpeta, así no aparece en Correo como «sin mandar»
+    previsualizarAdjunto(input);
+    toast('🖨️ Escaneo adjuntado: miralo antes de guardar');
+  } catch (e) {
+    console.warn('[escáner]', e);
+    toast(e && e.name && e.name !== 'Error' ? 'Se perdió la conexión con la carpeta del escáner. Probá de nuevo.' : e.message, true);
+  } finally {
+    _escPide = null; _escPintar();
+    if (mio) setTimeout(async () => { if (_escPide) return; const q = await _escArchivo('escanear.quien'); if (q && (await q.text()).trim() === ESC_PC) await _escSacar('escanear.quien'); }, 8000);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
 // INIT
 // ═══════════════════════════════════════════════════════════════════════
 (async function init() {
@@ -6336,7 +6453,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=66"></script>
+<script src="manual.js?v=67"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
