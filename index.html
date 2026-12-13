@@ -1354,7 +1354,11 @@ function hubEstado(f) { return (session && session.hub && session.hub[f]) || 'o'
 function hubVe(f) { return hubEstado(f) !== 'o'; }
 // 'h', o 'a' ya autorizado en esta sesión (para mirar alcanza una vez)
 function hubVisto(f) { return hubEstado(f) === 'h' || !!(session && session.hubVistos && session.hubVistos[f]); }
-function _hubTabVisible(t) { return (TAB_FUNCS[t] || []).some(hubVe); }
+function _hubTabVisible(t) {
+  // (13-dic, JP) la cuenta de un local tiene una sola caja: no ve «Saldos», el saldo va en el banner de Movimientos
+  if (t === 'dashboard' && _movSinCols() && TAB_FUNCS.movimientos.some(hubVe)) return false;
+  return (TAB_FUNCS[t] || []).some(hubVe);
+}
 function _hubTabAbierta(t) { const fs = TAB_FUNCS[t] || []; return !fs.length || fs.some(hubVisto); }
 function _hubEligeLocal() { return (session.locales || []).length > 1 && !hubVe('tes.ver_otros_locales'); }
 
@@ -2657,6 +2661,16 @@ function toggleCuentaDefault() {
 
 // (13-dic, JP) en la vista de un local (su caja sola) sobran Cuenta, Local y Canal: siempre dicen lo mismo
 function _movSinCols() { return !!(session && (session.soloComprobantes || session.esGenerico)); }
+// (13-dic, JP) el saldo de la caja del local, para el principio del banner de Movimientos (si el Hub le deja ver el saldo)
+function _movSaldoCajaHtml() {
+  if (!_movSinCols() || !hubVe('tes.saldo_caja')) return '';
+  const cajas = _cuentas.filter(c => c.tipo === 'caja');
+  const c = cajas.find(x => _movFiltroCuenta && x.id == _movFiltroCuenta)
+    || cajas.find(x => session.localTrabajo && String(x.local || '').toLowerCase() === String(session.localTrabajo).toLowerCase())
+    || (cajas.length === 1 ? cajas[0] : null);
+  if (!c || c.saldo == null) return '';
+  return `<div title="${escHtml(c.nombre || '')}: lo que tiene que haber hoy en la caja"><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Saldo:</span> <strong${Number(c.saldo) < 0 ? ' class="importe-egreso"' : ''}>${fmtSaldo(c.saldo, c.moneda)}</strong></div>`;
+}
 async function renderMovimientos() {
   const cont = document.getElementById('contenido');
   // Defaults: último mes
@@ -3133,7 +3147,7 @@ function renderListaMovimientos(movs, tenencias = []) {
   }
 
   if (movs.length === 0) {
-    cont.innerHTML = tablaTenencias + bannerPendiente + `<div class="empty"><div class="icon">📭</div>Sin movimientos en el rango.</div>`;
+    cont.innerHTML = tablaTenencias + bannerPendiente + (_movSaldoCajaHtml() ? `<div class="card" style="margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap;">${_movSaldoCajaHtml()}</div>` : '') + `<div class="empty"><div class="icon">📭</div>Sin movimientos en el rango.</div>`;
     return;
   }
   const totIng = movs.filter(m => +m.importe > 0).reduce((s, m) => s + +m.importe, 0);
@@ -3141,6 +3155,7 @@ function renderListaMovimientos(movs, tenencias = []) {
 
   cont.innerHTML = tablaTenencias + bannerPendiente + `
     <div class="card" style="margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap;">
+      ${_movSaldoCajaHtml()}
       <div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Movimientos:</span> <strong>${movs.length}</strong></div>
       <div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Ingresos:</span> <strong class="importe-ingreso">${fmt$(totIng)}</strong></div>
       <div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Egresos:</span> <strong class="importe-egreso">${fmt$(totEgr)}</strong></div>
@@ -6456,7 +6471,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=68"></script>
+<script src="manual.js?v=69"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
