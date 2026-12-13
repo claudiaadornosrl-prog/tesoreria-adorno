@@ -5939,9 +5939,9 @@ async function previsualizarAdjunto(input) {
   if (!file) { box.style.display = 'none'; box.innerHTML = ''; return; }
   const kb = file.size > 1024 * 1024 ? (file.size / 1048576).toFixed(1) + ' MB' : Math.round(file.size / 1024) + ' KB';
   box.style.display = '';
-  box.innerHTML = `<div style="display:flex;gap:10px;align-items:flex-start;">
+  box.innerHTML = `<div class="adj-mini-fila" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;">
       <div class="adj-mini-img" style="flex:0 0 auto;width:120px;min-height:80px;border:1px solid var(--border);border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;color:var(--muted);font-size:11px;">⏳</div>
-      <div style="font-size:12px;line-height:1.5;">
+      <div class="adj-mini-txt" style="font-size:12px;line-height:1.5;flex:1 1 200px;min-width:0;overflow-wrap:anywhere;">
         <div><strong>${escHtml(file.name)}</strong> · ${kb}</div>
         <div class="adj-mini-info" style="color:var(--muted);"></div>
         <div style="color:var(--muted);margin-top:4px;">Mirá la miniatura: tiene que ser ${(input.id === 'em-factura' ? (document.getElementById('em-lbl-archivo')?.textContent || '') : (document.getElementById('lbl-adjunto')?.textContent || '')).toLowerCase().includes('depósito') ? 'el ticket del depósito bancario' : 'la factura o el ticket de compra'}. Si no es, elegí otro archivo.</div>
@@ -5956,14 +5956,24 @@ async function previsualizarAdjunto(input) {
       const pdfjs = await _cargarPdfjs();
       const buf = await file.arrayBuffer();
       const doc = await pdfjs.getDocument({ data: buf, isEvalSupported: false }).promise;   // (29-nov) sin «eval»: la CSP no lo deja y así pdf.js no lo intenta
-      const pg = await doc.getPage(1);
-      const vp0 = pg.getViewport({ scale: 1 });
-      const vp = pg.getViewport({ scale: 118 / vp0.width });
-      const cv = document.createElement('canvas');
-      cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
-      cv.style.cssText = 'display:block;max-height:160px;';
-      await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      // (13-dic, JP: «cuando tiene 2 hojas solo me muestra la primera») una miniatura por página, hasta 8
+      const MAX = 8, pinta = async n => {
+        const p = await doc.getPage(n), vp = p.getViewport({ scale: 118 / p.getViewport({ scale: 1 }).width });
+        const cv = document.createElement('canvas');
+        cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+        cv.style.cssText = 'display:block;max-height:160px;';
+        await p.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+        return { p, cv };
+      };
+      const { p: pg, cv } = await pinta(1);
       img.innerHTML = ''; img.appendChild(cv);
+      const txtMini = box.querySelector('.adj-mini-txt');
+      for (let n = 2; n <= Math.min(doc.numPages, MAX); n++) {
+        const caja = img.cloneNode(false); caja.title = 'Página ' + n;
+        caja.appendChild((await pinta(n)).cv);
+        txtMini.before(caja);
+      }
+      if (doc.numPages > MAX) { const mas = img.cloneNode(false); mas.textContent = '+' + (doc.numPages - MAX) + ' más'; txtMini.before(mas); }
       info.textContent = 'PDF · ' + doc.numPages + (doc.numPages === 1 ? ' página' : ' páginas');
       // ¿Es un comprobante generado por el sistema (recibo / retiro)?
       try {
@@ -6473,7 +6483,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=71"></script>
+<script src="manual.js?v=72"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
