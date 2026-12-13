@@ -720,6 +720,8 @@ body { margin: 0; font-family: 'URW Gothic', -apple-system, BlinkMacSystemFont, 
 .comp-card button, #mis-comprobantes button { font-family: inherit; }
 .comp-pastillas .form-row input, .comp-pastillas .form-row select, .comp-pastillas .btn-secondary { border-radius: 999px; padding-left: 14px; padding-right: 14px; }
 .comp-pastillas .form-row textarea { border-radius: 18px; padding-left: 14px; padding-right: 14px; }
+/* (13-dic, JP) Fecha, Importe y Categoría en el mismo renglón (en el celu siguen una abajo de la otra) */
+@media (min-width: 700px) { .form-grid.comp-pastillas { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); } }
 .tes-esc button.no { background: #fff; border-color: #9ca3af; color: #374151; }
 
 /* Nav tabs (unificadas dentro del header) */
