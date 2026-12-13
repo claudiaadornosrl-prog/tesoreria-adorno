@@ -1,5 +1,5 @@
 // Service Worker — Tesorería Adorno
-const CACHE_VERSION = 'tesoreria-adorno-v182-saldo-en-pastilla';
+const CACHE_VERSION = 'tesoreria-adorno-v183-saldo-en-la-barra';
 const CACHE_ASSETS = ['./', './index.html',
   './manual.js', './adorno-tablas.js', './manifest.webmanifest', './favicon.svg', './fonts/URWGothic-Book.ttf'];
 

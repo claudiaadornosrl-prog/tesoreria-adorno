@@ -2672,7 +2672,7 @@ function _movSaldoCajaHtml() {
   if (!c || c.saldo == null) return '';
   // (13-dic, JP) en pastilla ámbar: es el número que más miran, que no se confunda con el resto del banner
   const neg = Number(c.saldo) < 0;
-  return `<div title="${escHtml(c.nombre || '')}: lo que tiene que haber hoy en la caja" style="display:inline-flex;align-items:center;gap:8px;background:${neg ? '#fee2e2' : '#fef3c7'};border:1px solid ${neg ? '#f87171' : '#f59e0b'};border-radius:999px;padding:5px 16px;"><span style="font-size:11px;letter-spacing:.04em;text-transform:uppercase;font-weight:600;color:${neg ? '#991b1b' : '#92400e'};">Saldo</span> <strong style="font-size:18px;color:${neg ? '#991b1b' : '#78350f'};">${fmtSaldo(c.saldo, c.moneda)}</strong></div>`;
+  return `<div title="${escHtml(c.nombre || '')}: lo que tiene que haber hoy en la caja" style="display:inline-flex;align-items:center;gap:8px;background:${neg ? '#fee2e2' : '#fef3c7'};border:1px solid ${neg ? '#f87171' : '#f59e0b'};border-radius:999px;padding:4px 16px;flex:none;white-space:nowrap;"><span style="font-size:11px;letter-spacing:.04em;text-transform:uppercase;font-weight:600;color:${neg ? '#991b1b' : '#92400e'};">Saldo</span> <strong style="font-size:18px;color:${neg ? '#991b1b' : '#78350f'};">${fmtSaldo(c.saldo, c.moneda)}</strong></div>`;
 }
 async function renderMovimientos() {
   const cont = document.getElementById('contenido');
@@ -2693,6 +2693,7 @@ async function renderMovimientos() {
 
   cont.innerHTML = `
     <div class="toolbar compacta">
+      ${_movSaldoCajaHtml()}
       <select id="mov-cuenta" class="${_movFiltroCuenta ? 'on' : ''}" title="Cuenta" onchange="_movFiltroCuenta=this.value||null; renderMovimientos();">
         <option value="">Todas las cuentas</option>${cuentasOpt}
       </select>
@@ -3150,20 +3151,19 @@ function renderListaMovimientos(movs, tenencias = []) {
   }
 
   if (movs.length === 0) {
-    cont.innerHTML = tablaTenencias + bannerPendiente + (_movSaldoCajaHtml() ? `<div class="card" style="margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap;">${_movSaldoCajaHtml()}</div>` : '') + `<div class="empty"><div class="icon">📭</div>Sin movimientos en el rango.</div>`;
+    cont.innerHTML = tablaTenencias + bannerPendiente + `<div class="empty"><div class="icon">📭</div>Sin movimientos en el rango.</div>`;
     return;
   }
   const totIng = movs.filter(m => +m.importe > 0).reduce((s, m) => s + +m.importe, 0);
   const totEgr = movs.filter(m => +m.importe < 0).reduce((s, m) => s + +m.importe, 0);
 
   cont.innerHTML = tablaTenencias + bannerPendiente + `
-    <div class="card" style="margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;">
-      ${_movSaldoCajaHtml()}
+    ${_movSinCols() ? '' : `<div class="card" style="margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap;">
       <div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Movimientos:</span> <strong>${movs.length}</strong></div>
       <div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Ingresos:</span> <strong class="importe-ingreso">${fmt$(totIng)}</strong></div>
       <div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Egresos:</span> <strong class="importe-egreso">${fmt$(totEgr)}</strong></div>
-      ${_movSinCols() ? '' : `<div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Neto:</span> <strong>${fmt$(totIng+totEgr)}</strong></div>`}
-    </div>
+      <div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Neto:</span> <strong>${fmt$(totIng+totEgr)}</strong></div>
+    </div>`}
     <div class="table-wrap">
       <table>
         <thead><tr>
@@ -6471,7 +6471,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=70"></script>
+<script src="manual.js?v=71"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
