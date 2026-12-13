@@ -712,10 +712,13 @@ body { margin: 0; font-family: 'URW Gothic', -apple-system, BlinkMacSystemFont, 
 .btn-secondary { background: white; color: var(--text); border: 1px solid var(--border); padding: 8px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .btn-secondary:hover { background: #f3f4f6; }
 /* (13-dic) botón Escanear, al lado de la foto o el PDF */
-.tes-esc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; font-weight: 600; color: #1f2937; }
+.tes-esc, .tes-adj { display: inline-flex; vertical-align: middle; margin-right: 8px; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; font-weight: 600; color: #1f2937; }
 .tes-esc:empty { display: none; }
-.tes-esc button { border: 1px solid #f59e0b; background: #fef3c7; color: #78350f; border-radius: 999px; padding: 7px 16px; font: inherit; cursor: pointer; }
-.tes-esc button:hover { background: #fde68a; }
+.tes-esc button, .tes-adj button { border: 1px solid #f59e0b; background: #fef3c7; color: #78350f; border-radius: 999px; padding: 7px 16px; font: inherit; cursor: pointer; }
+.tes-esc button:hover, .tes-adj button:hover { background: #fde68a; }
+/* (13-dic, JP) Comprobantes: casillas y botones en pastilla */
+.comp-pastillas .form-row input, .comp-pastillas .form-row select, .comp-pastillas .btn-secondary { border-radius: 999px; padding-left: 14px; padding-right: 14px; }
+.comp-pastillas .form-row textarea { border-radius: 18px; padding-left: 14px; padding-right: 14px; }
 .tes-esc button.no { background: #fff; border-color: #9ca3af; color: #374151; }
 
 /* Nav tabs (unificadas dentro del header) */
@@ -2652,6 +2655,8 @@ function toggleCuentaDefault() {
   renderMovimientos();
 }
 
+// (13-dic, JP) en la vista de un local (su caja sola) sobran Cuenta, Local y Canal: siempre dicen lo mismo
+function _movSinCols() { return !!(session && (session.soloComprobantes || session.esGenerico)); }
 async function renderMovimientos() {
   const cont = document.getElementById('contenido');
   // Defaults: último mes
@@ -3145,7 +3150,7 @@ function renderListaMovimientos(movs, tenencias = []) {
       <table>
         <thead><tr>
           <th style="width:30px;"></th>
-          <th>Fecha</th><th>Cuenta</th><th>Local</th><th>Canal</th><th>Descripción</th>
+          <th>Fecha</th>${_movSinCols() ? '' : '<th>Cuenta</th><th>Local</th><th>Canal</th>'}<th>Descripción</th>
           <th class="right">Débitos</th><th class="right">Créditos</th><th class="right">Saldo</th><th></th>
         </tr></thead>
         <tbody>
@@ -3226,9 +3231,9 @@ function renderListaMovimientos(movs, tenencias = []) {
             return `<tr style="${trStyle}">
               <td style="text-align:center;">${notaIcon}</td>
               <td>${fmtFecha(m.fecha)}</td>
-              <td><span style="font-weight:600;">${escHtml(m.cuenta_nombre||'?')}</span></td>
+              ${_movSinCols() ? '' : `<td><span style="font-weight:600;">${escHtml(m.cuenta_nombre||'?')}</span></td>
               <td>${localLabel}</td>
-              <td>${canalChip || '<span style="color:var(--muted);">—</span>'}</td>
+              <td>${canalChip || '<span style="color:var(--muted);">—</span>'}</td>`}
               <td style="max-width:320px;${tieneExtra ? '' : 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'}" title="${escHtml(m.descripcion||'')}${m.categoria_nombre ? ' · '+escHtml(m.categoria_nombre) : ''}">
                 <div style="${tieneExtra ? 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' : ''}">${escHtml(m.descripcion||'')} <span class="chip chip-${origenChip}">${origenLabel}</span> ${firma}</div>
                 ${subDesc}
@@ -3423,14 +3428,14 @@ async function renderCargarComprobante() {
     <div class="card" style="max-width:680px;margin:0 auto;">
       <h3 class="card-title" style="margin:0 0 6px;">${conRecibo ? '🧾 Comprobantes' : '🧺 Subir comprobante'} · ${escHtml(caja.nombre)}</h3>
       ${conIngreso ? `<div style="display:flex;gap:8px;margin-bottom:10px;">
-        <button type="button" id="ti-egreso" class="btn-secondary" style="flex:1;border-radius:999px;" onclick="_compTipo('egreso')">⬇ Salió plata (comprobante)</button>
-        <button type="button" id="ti-ingreso" class="btn-secondary" style="flex:1;border-radius:999px;" onclick="_compTipo('ingreso')"${hubEstado('tes.ingreso') === 'a' ? ' title="Pide permiso: lo autoriza alguien con permiso en el Hub"' : ''}>⬆ Ingreso a la caja${hubEstado('tes.ingreso') === 'a' ? ' 🔐' : ''}</button>
+        <button type="button" id="ti-egreso" class="btn-secondary" style="flex:1;border-radius:999px;" onclick="_compTipo('egreso')">⬇ Egreso</button>
+        <button type="button" id="ti-ingreso" class="btn-secondary" style="flex:1;border-radius:999px;" onclick="_compTipo('ingreso')"${hubEstado('tes.ingreso') === 'a' ? ' title="Pide permiso: lo autoriza alguien con permiso en el Hub"' : ''}>⬆ Ingreso${hubEstado('tes.ingreso') === 'a' ? ' 🔐' : ''}</button>
       </div>` : ''}
-      <div id="comp-intro" style="font-size:12px;color:var(--muted);margin-bottom:14px;">${conRecibo
+      <div id="comp-intro" style="display:none;font-size:12px;color:var(--muted);margin-bottom:14px;">${conRecibo
         ? 'Salió plata de la caja: elegí el comprobante. 🧾 Recibo firmado: sale un PDF para firmar' + (reciboAut ? ' y lo tiene que autorizar alguien con permiso (la encargada o la cajera)' : '') + '.' + (conComp ? ' 🧺 Factura / ticket o 🏦 depósito: sacale foto.' : '') + ' Se descuenta de la caja y va a administración.'
         : 'Pagaste algo con plata de la caja: cargá el importe y sacale foto a la factura/ticket, o al comprobante si fue un depósito bancario. Se descuenta de la caja y va a administración.'}</div>
       <div id="form-fields">
-        <div class="form-grid compacta">
+        <div class="form-grid compacta comp-pastillas">
           <div class="form-row"><label>Fecha</label><input type="date" id="f-fecha" value="${hoyISO()}"></div>
           <div class="form-row"><label>Importe</label><input type="text" inputmode="decimal" id="f-importe" placeholder="0" onfocus="wireImporte(this)"></div>
           <input type="hidden" id="f-cuenta" value="${caja.id}">
@@ -3453,14 +3458,12 @@ async function renderCargarComprobante() {
           </div>` : ''}
           <div class="form-row full" id="row-factura">
             <label id="lbl-adjunto">Foto o PDF de la factura</label>
-            <input type="file" id="f-factura" accept="image/*,application/pdf" capture="environment"
-                   style="width:100%;padding:10px;border:2px dashed var(--border);border-radius:8px;background:#f9fafb;">
-            ${_escFila()}
-            <div style="font-size:11px;color:var(--muted);margin-top:4px;"><span id="aviso-adjunto"></span></div>
+            <div class="tes-adj"><button type="button" onclick="document.getElementById('f-factura').click()" title="Elegir la foto o el PDF (en el celu, sacarle foto)">📎 Adjuntar</button></div>${_escFila()}
+            <input type="file" id="f-factura" accept="image/*,application/pdf" capture="environment" style="display:none;">
           </div>
         </div>
         <div class="form-actions">
-          <button class="btn-primary" style="width:auto;padding:9px 24px;" id="btn-guardar" onclick="guardarMovimiento()">💾 Guardar</button>
+          <button class="btn-primary" style="width:auto;padding:9px 24px;border-radius:999px;" id="btn-guardar" onclick="guardarMovimiento()">💾 Guardar</button>
         </div>
       </div>
     </div>
@@ -6453,7 +6456,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=67"></script>
+<script src="manual.js?v=68"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
