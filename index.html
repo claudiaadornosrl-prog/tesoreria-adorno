@@ -716,7 +716,8 @@ body { margin: 0; font-family: 'URW Gothic', -apple-system, BlinkMacSystemFont, 
 .tes-esc:empty { display: none; }
 .tes-esc button, .tes-adj button { border: 1px solid #f59e0b; background: #fef3c7; color: #78350f; border-radius: 999px; padding: 7px 16px; font: inherit; cursor: pointer; }
 .tes-esc button:hover, .tes-adj button:hover { background: #fde68a; }
-/* (13-dic, JP) Comprobantes: casillas y botones en pastilla */
+/* (13-dic, JP) Comprobantes: casillas y botones en pastilla, todos con la letra del módulo */
+.comp-card button, #mis-comprobantes button { font-family: inherit; }
 .comp-pastillas .form-row input, .comp-pastillas .form-row select, .comp-pastillas .btn-secondary { border-radius: 999px; padding-left: 14px; padding-right: 14px; }
 .comp-pastillas .form-row textarea { border-radius: 18px; padding-left: 14px; padding-right: 14px; }
 .tes-esc button.no { background: #fff; border-color: #9ca3af; color: #374151; }
@@ -2669,7 +2670,9 @@ function _movSaldoCajaHtml() {
     || cajas.find(x => session.localTrabajo && String(x.local || '').toLowerCase() === String(session.localTrabajo).toLowerCase())
     || (cajas.length === 1 ? cajas[0] : null);
   if (!c || c.saldo == null) return '';
-  return `<div title="${escHtml(c.nombre || '')}: lo que tiene que haber hoy en la caja"><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Saldo:</span> <strong${Number(c.saldo) < 0 ? ' class="importe-egreso"' : ''}>${fmtSaldo(c.saldo, c.moneda)}</strong></div>`;
+  // (13-dic, JP) en pastilla ámbar: es el número que más miran, que no se confunda con el resto del banner
+  const neg = Number(c.saldo) < 0;
+  return `<div title="${escHtml(c.nombre || '')}: lo que tiene que haber hoy en la caja" style="display:inline-flex;align-items:center;gap:8px;background:${neg ? '#fee2e2' : '#fef3c7'};border:1px solid ${neg ? '#f87171' : '#f59e0b'};border-radius:999px;padding:5px 16px;"><span style="font-size:11px;letter-spacing:.04em;text-transform:uppercase;font-weight:600;color:${neg ? '#991b1b' : '#92400e'};">Saldo</span> <strong style="font-size:18px;color:${neg ? '#991b1b' : '#78350f'};">${fmtSaldo(c.saldo, c.moneda)}</strong></div>`;
 }
 async function renderMovimientos() {
   const cont = document.getElementById('contenido');
@@ -3154,12 +3157,12 @@ function renderListaMovimientos(movs, tenencias = []) {
   const totEgr = movs.filter(m => +m.importe < 0).reduce((s, m) => s + +m.importe, 0);
 
   cont.innerHTML = tablaTenencias + bannerPendiente + `
-    <div class="card" style="margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap;">
+    <div class="card" style="margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;">
       ${_movSaldoCajaHtml()}
       <div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Movimientos:</span> <strong>${movs.length}</strong></div>
       <div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Ingresos:</span> <strong class="importe-ingreso">${fmt$(totIng)}</strong></div>
       <div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Egresos:</span> <strong class="importe-egreso">${fmt$(totEgr)}</strong></div>
-      <div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Neto:</span> <strong>${fmt$(totIng+totEgr)}</strong></div>
+      ${_movSinCols() ? '' : `<div><span style="font-size:11px;color:var(--muted);text-transform:uppercase;">Neto:</span> <strong>${fmt$(totIng+totEgr)}</strong></div>`}
     </div>
     <div class="table-wrap">
       <table>
@@ -3440,7 +3443,7 @@ async function renderCargarComprobante() {
   // (15-nov) con «Cargar un ingreso» en el Hub (la cuenta del local lo tiene en Pide permiso): ⬆ Ingreso / ⬇ Salió plata
   const conIngreso = hubVe('tes.ingreso');
   cont.innerHTML = `
-    <div class="card" style="max-width:680px;margin:0 auto;">
+    <div class="card comp-card" style="max-width:680px;margin:0 auto;">
       <h3 class="card-title" style="margin:0 0 6px;">${conRecibo ? '🧾 Comprobantes' : '🧺 Subir comprobante'} · ${escHtml(caja.nombre)}</h3>
       ${conIngreso ? `<div style="display:flex;gap:8px;margin-bottom:10px;">
         <button type="button" id="ti-egreso" class="btn-secondary" style="flex:1;border-radius:999px;" onclick="_compTipo('egreso')">⬇ Egreso</button>
@@ -3527,7 +3530,7 @@ async function renderMisComprobantes() {
   if (!_movsCache.length) { box.innerHTML = '<div class="empty" style="padding:14px;">Todavía no subiste comprobantes.</div>'; return; }
   box.innerHTML = `
     <h3 class="card-title" style="margin:0 0 8px;">📋 Mis comprobantes</h3>
-    <div class="table-wrap"><table>
+    <div class="table-wrap"><table style="min-width:0;">
       <thead><tr><th>Fecha</th><th>Detalle</th><th class="right">Importe</th><th>Estado</th></tr></thead>
       <tbody>${_movsCache.map(m => {
         const rech = m.respaldo_rechazado_at && !m.factura_path;
@@ -6468,7 +6471,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=69"></script>
+<script src="manual.js?v=70"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
