@@ -1360,7 +1360,10 @@ function hubEstado(f) { return (session && session.hub && session.hub[f]) || 'o'
 function hubVe(f) { return hubEstado(f) !== 'o'; }
 // 'h', o 'a' ya autorizado en esta sesión (para mirar alcanza una vez)
 function hubVisto(f) { return hubEstado(f) === 'h' || !!(session && session.hubVistos && session.hubVistos[f]); }
+// (14-dic, JP) desde el 1-ene-2027 las transferencias recibidas se miran en el POS: el apartado desaparece solo ese día.
+function _transfEnPos() { const d = new Date(); return d.getFullYear() * 100 + d.getMonth() + 1 >= 202701; }
 function _hubTabVisible(t) {
+  if (t === 'transferencias' && _transfEnPos()) return false;
   // (13-dic, JP) la cuenta de un local tiene una sola caja: no ve «Saldos», el saldo va en el banner de Movimientos
   if (t === 'dashboard' && _movSinCols() && TAB_FUNCS.movimientos.some(hubVe)) return false;
   return (TAB_FUNCS[t] || []).some(hubVe);
@@ -6434,7 +6437,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=75"></script>
+<script src="manual.js?v=76"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y

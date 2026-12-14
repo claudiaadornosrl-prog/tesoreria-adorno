@@ -172,6 +172,7 @@ function _manualSecciones() {
     icon: '💸', titulo: 'Transferencias recibidas',
     desc: 'Lo que entra al CVU/alias de Mercado Pago de la empresa (la cuenta madre, que las cuentas colaboradoras no ven).',
     pasos: [
+      '📅 DESDE EL 1 DE ENERO DE 2027 ESTE APARTADO DESAPARECE (14-dic): las transferencias recibidas pasan a mirarse en el POS, en el mostrador. Ese día la pestaña 💸 deja de verse sola en Tesorería, para todos los perfiles, y Clodi ya no busca transferencias desde acá. Hasta el 31 de diciembre funciona como siempre.',
       '🤖 PREGUNTALE A CLODI (1-dic): «¿entró una transferencia de 45.000?» (y la hora del comprobante del cliente, si la tenés). Te dice si hay una transferencia libre de ese importe en las últimas 48 horas, con la hora y el código, te abre esta pestaña y te resalta el botón ✔ Es mía de la que más se acerca a esa hora. Si no hay, te dice las de importe parecido. Reclamarla («✔ Es mía») la tocás vos: Clodi solo consulta.',
       'Muestra las transferencias LIBRES de las últimas 48 horas (las reclamadas y las más viejas desaparecen de la lista; el movimiento sigue en Tesorería). No manda notificaciones: entrás cuando el cliente te dice que transfirió. Los cobros por QR y Point NO aparecen acá: esos ya los ven en su cuenta de MP.',
       'Mercado Pago no informa QUIÉN transfirió: compará importe y hora con el comprobante que muestra el cliente. El código de la pestaña es el mismo que figura en su comprobante.',
