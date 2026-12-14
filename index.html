@@ -722,6 +722,8 @@ body { margin: 0; font-family: 'URW Gothic', -apple-system, BlinkMacSystemFont, 
 .comp-pastillas .form-row textarea { border-radius: 18px; padding-left: 14px; padding-right: 14px; }
 /* (13-dic, JP) Fecha, Importe y Categoría en el mismo renglón (en el celu siguen una abajo de la otra) */
 @media (min-width: 700px) { .form-grid.comp-pastillas { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); } }
+/* (14-dic, JP) el formulario «Cargar movimiento» de administración, con la misma estética: ahí son 4 casillas, de a 2 */
+@media (min-width: 700px) { .form-grid.comp-pastillas.adm-2col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .tes-esc button.no { background: #fff; border-color: #9ca3af; color: #374151; }
 
 /* Nav tabs (unificadas dentro del header) */
@@ -3347,20 +3349,20 @@ function renderCargar() {
   const puedeEgr = ['tes.comprobante', 'tes.recibo', 'tes.bancos'].some(hubVe);
 
   cont.innerHTML = `
-    <div class="card" style="max-width:680px;margin:0 auto;">
+    <div class="card comp-card" style="max-width:680px;margin:0 auto;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <h3 class="card-title" style="margin:0;">➕ Cargar movimiento</h3>
       </div>
       <div class="form-row" style="margin-bottom:10px;">
         <label>Tipo</label>
         <div style="display:flex;gap:8px;">
-          ${puedeIng ? '<button onclick="setTipoCarga(\'ingreso\')" id="ti-ingreso" class="btn-secondary" style="flex:1;">⬆ Ingreso</button>' : ''}
-          ${puedeEgr ? '<button onclick="setTipoCarga(\'egreso\')" id="ti-egreso" class="btn-secondary" style="flex:1;">⬇ Egreso</button>' : ''}
-          ${puedeTr ? '<button onclick="setTipoCarga(\'transferencia\')" id="ti-trans" class="btn-secondary" style="flex:1;">🔄 Transferencia</button>' : ''}
+          ${puedeIng ? '<button type="button" onclick="setTipoCarga(\'ingreso\')" id="ti-ingreso" class="btn-secondary" style="flex:1;border-radius:999px;">⬆ Ingreso</button>' : ''}
+          ${puedeEgr ? '<button type="button" onclick="setTipoCarga(\'egreso\')" id="ti-egreso" class="btn-secondary" style="flex:1;border-radius:999px;">⬇ Egreso</button>' : ''}
+          ${puedeTr ? '<button type="button" onclick="setTipoCarga(\'transferencia\')" id="ti-trans" class="btn-secondary" style="flex:1;border-radius:999px;">🔄 Transferencia</button>' : ''}
         </div>
       </div>
       <div id="form-fields">
-        <div class="form-grid compacta">
+        <div class="form-grid compacta comp-pastillas adm-2col">
           <div class="form-row"><label>Fecha</label><input type="date" id="f-fecha" value="${hoyISO()}"></div>
           <div class="form-row"><label>Importe</label><input type="text" inputmode="decimal" id="f-importe" placeholder="0" onfocus="wireImporte(this)"></div>
           <div class="form-row"><label>${esGerente ? 'Caja' : 'Cuenta (de donde sale/entra)'}</label>
@@ -3369,7 +3371,7 @@ function renderCargar() {
           <div class="form-row"><label>Categoría</label>
             <select id="f-categoria" onchange="_eventualCategoriaCambio()"><option value="">— Elegir —</option></select>
           </div>
-          <div class="form-row full" id="row-eventual" style="display:none;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;">
+          <div class="form-row full" id="row-eventual" style="display:none;background:#fef2f2;border:1px solid #fecaca;border-radius:18px;padding:10px 14px;">
             <label style="color:#991b1b;">📅 Días que cubre este pago <span style="color:#dc2626">*</span></label>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
               <div><div style="font-size:11px;color:var(--muted);">Desde</div><input type="date" id="f-ev-desde" oninput="_eventualRecalc(true)"></div>
@@ -3386,7 +3388,7 @@ function renderCargar() {
           </div>
           <div class="form-row full" id="row-respaldo" style="display:none;">
             <label>Respaldo del egreso</label>
-            <div style="display:flex;gap:8px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
               ${hubVe('tes.recibo') ? `<button type="button" id="resp-recibo" class="btn-secondary" style="flex:1;" onclick="setRespaldo('recibo')">🧾 Recibo firmado</button>` : ''}
               ${hubVe('tes.comprobante') ? `<button type="button" id="resp-factura" class="btn-secondary" style="flex:1;" onclick="setRespaldo('factura')">🧺 Factura / ticket</button>
               <button type="button" id="resp-deposito" class="btn-secondary" style="flex:1;" onclick="setRespaldo('deposito')">🏦 Depósito bancario</button>` : ''}
@@ -3395,22 +3397,18 @@ function renderCargar() {
           </div>
           <div class="form-row full" id="row-factura" style="display:none;">
             <label id="lbl-adjunto">Foto o PDF de la factura</label>
-            <input type="file" id="f-factura" accept="image/*,application/pdf" capture="environment"
-                   style="width:100%;padding:10px;border:2px dashed var(--border);border-radius:8px;background:#f9fafb;">
-            ${_escFila()}
-            <div style="font-size:11px;color:var(--muted);margin-top:4px;">
-              <span id="aviso-adjunto">📁 La factura queda archivada sola en el OneDrive, en CONTABILIZAR › 1 - SIN CONTABILIZAR, para que administración la contabilice.</span>
-            </div>
+            <div class="tes-adj"><button type="button" onclick="document.getElementById('f-factura').click()" title="Elegir la foto o el PDF (en el celu, sacarle foto)">📎 Adjuntar</button></div>${_escFila()}
+            <input type="file" id="f-factura" accept="image/*,application/pdf" capture="environment" style="display:none;">
           </div>
           ${(esGerente && hubVe('tes.recibo')) ? `
-            <div class="form-row full" style="background:#fef3c7;padding:10px 12px;border-radius:6px;font-size:12px;color:#92400e;">
+            <div class="form-row full" style="background:#fef3c7;padding:10px 14px;border-radius:18px;font-size:12px;color:#92400e;">
               📝 Los egresos que cargues quedan pendientes hasta que firmes el PDF y lo envíes por mail.
             </div>
           ` : ''}
         </div>
         <div class="form-actions">
-          ${_hubTabVisible('dashboard') ? `<button class="btn-secondary" onclick="cambiarTab('dashboard')">Cancelar</button>` : ''}
-          <button class="btn-primary" style="width:auto;padding:9px 24px;" id="btn-guardar" onclick="guardarMovimiento()">💾 Guardar</button>
+          ${_hubTabVisible('dashboard') ? `<button class="btn-secondary" style="border-radius:999px;padding:9px 18px;" onclick="cambiarTab('dashboard')">Cancelar</button>` : ''}
+          <button class="btn-primary" style="width:auto;padding:9px 24px;border-radius:999px;" id="btn-guardar" onclick="guardarMovimiento()">💾 Guardar</button>
         </div>
       </div>
     </div>
@@ -6510,7 +6508,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=73"></script>
+<script src="manual.js?v=74"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
