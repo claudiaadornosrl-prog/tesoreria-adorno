@@ -18,7 +18,6 @@ function _manualSecciones() {
   // (12-nov) Oficina siempre carga (Marisa/Analía son rol empleado y quedaban afuera de esta sección)
   const puedeCargar = hubOk ? _hubTabVisible('cargar')
     : (oficina || (!(s.rol === 'gerente' && !s.empleado_id) && !(s.rol === 'empleado' && !s.esCajera)));
-  const veFirma = hubOk ? _hubTabVisible('firma') : !oficina;
   const vePagos = hubOk ? _hubTabVisible('pendientes') : oficina;
   const veBots = hubOk ? _hubTabVisible('scrapers') : oficina;
 
@@ -114,23 +113,17 @@ function _manualSecciones() {
         'Si te equivocaste en los días, tocá ✏️ en el movimiento y corregilos: se puede aunque el recibo ya esté firmado.',
       ],
     });
-    // (12-nov) Oficina no tiene esa pestaña (los recibos se controlan desde el módulo Documentos) · (14-nov) según el Hub
-    if (veFirma) items.push({
-      icon: '✍️', titulo: 'Pendientes de firma',
-      desc: 'Egresos cargados con recibo que todavía no tienen el recibo firmado escaneado.',
+    // (14-dic, JP) el apartado «Pendientes de firma» se sacó: el seguimiento está en Documentos y el recibo se maneja desde Movimientos
+    if (hubOk ? _hubTabVisible('movimientos') : true) items.push({
+      icon: '✍️', titulo: 'Recibos sin firmar (ya no hay apartado «Pendientes de firma»)',
+      desc: 'El apartado «Pendientes de firma» se eliminó el 14-dic: el seguimiento de los recibos firmados está en el módulo Documentos. Lo que se hacía ahí se hace desde Movimientos.',
       pasos: [
-        'Cada egreso con respaldo "recibo" queda acá hasta que llega el escaneo firmado.',
-        'Imprimí el recibo, hacelo firmar, escanealo y mandalo por mail — el sistema lo procesa solo leyendo el código QR.',
-        'Si el QR no se lee, llega un mail automático pidiendo rehacer el escaneo.',
-        '↩ RECHAZADO: si administración te rechaza un comprobante, aparece acá en rojo con el motivo. Tenés dos salidas: ✏️ Corregir (cambiar importe, fecha, descripción o categoría) o ✗ Anular (el movimiento desaparece y la caja vuelve como estaba).',
-        'Anular pide un motivo y es obligatorio: queda registrado quién lo anuló y por qué. Si ya imprimiste el papel del recibo, rompelo.',
-        '🔒 HASTA CUÁNDO lo podés tocar: mientras el comprobante no haya salido del local. Apenas descargás el PDF para hacerlo firmar, el papel puede estar en camino, así que se cierra la edición — y lo mismo si administración ya lo controló.',
-        '🖨 IMPRIMIR el recibo NO lo traba: si al verlo en papel te das cuenta de que está mal, todavía podés corregirlo o anularlo. Eso sí, el papel impreso deja de servir — rompelo e imprimí de nuevo (el sistema te lo avisa y te vuelve a pedir la impresión).',
-        'El recibo se traba cuando VUELVE FIRMADO y queda guardado en el archivero de Oficina, o cuando administración lo controla. Ahí ya no se toca desde el local.',
-        'Si ya mandaste el escaneo firmado y hay algo mal, usá ⚠️ Avisar a Oficina: les llega la alerta con tu motivo, ellos lo rechazan y ahí el comprobante se te vuelve a abrir para corregirlo o anularlo.',
-        '🔁 CAMBIAR EL TIPO: al corregir podés pasar el comprobante entre 🧾 Recibo, 🧺 Factura y 🏦 Depósito. Es para el caso típico de haber generado un recibo cuando era un depósito bancario: no hace falta anular y cargar todo de nuevo.',
-        'Al pasarlo a factura o depósito hace falta adjuntar la foto, y deja de llevar firma. Al pasarlo a recibo pasa a llevar firma: hay que descargar el PDF nuevo, hacerlo firmar y mandarlo por mail.',
-        'Solo se puede con los comprobantes de la caja de TU local. Una vez firmado y guardado en el archivero, lo resuelve administración.',
+        'En Movimientos, el recibo que todavía no volvió firmado tiene la etiqueta «⏳ Sin firmar». A la derecha del renglón están los botones: 📄 vuelve a descargar el PDF, ✏️ lo corrige y 🗑 lo anula (o ⚠️ avisar a administración si tu usuario no corrige).',
+        '🖨️ ESCANEAR EL FIRMADO DESDE MOVIMIENTOS: en las compus con escáner, al lado del 📄 aparece 🖨️. Poné el recibo firmado boca abajo y tocalo: se manda solo, la etiqueta pasa a «⏳ Escaneo enviado» y en unos minutos a «✓ Firmado». Si el QR no se lee o es otro papel, queda «↩ El escaneo no sirvió» (el motivo aparece al pasar el mouse) y se escanea de nuevo.',
+        'Sin escáner, sigue valiendo mandarlo por mail a claudiaadornosrl@gmail.com: el sistema lo procesa solo leyendo el código QR.',
+        '↩ RECHAZADO: si administración rechaza un recibo, en Movimientos aparece la etiqueta roja «↩ Rechazado» con el motivo al pasar el mouse. Se corrige con ✏️ o se anula con 🗑. Anular pide un motivo obligatorio; si ya imprimiste el papel, rompelo.',
+        '🖨 IMPRIMIR el recibo NO lo traba: se puede corregir o anular hasta que vuelve firmado o administración lo controla. Si lo corregís después de imprimirlo, el papel deja de servir: rompelo e imprimí de nuevo.',
+        '🔁 CAMBIAR EL TIPO: al corregir podés pasar el comprobante entre 🧾 Recibo, 🧺 Factura y 🏦 Depósito. Al pasarlo a factura o depósito hay que adjuntar la foto y deja de llevar firma; al pasarlo a recibo pasa a llevar firma.',
       ],
     });
   }

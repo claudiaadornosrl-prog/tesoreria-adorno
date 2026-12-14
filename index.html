@@ -725,6 +725,9 @@ body { margin: 0; font-family: 'URW Gothic', -apple-system, BlinkMacSystemFont, 
 /* (14-dic, JP) el formulario «Cargar movimiento» de administración, con la misma estética: ahí son 4 casillas, de a 2 */
 @media (min-width: 700px) { .form-grid.comp-pastillas.adm-2col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .tes-esc button.no { background: #fff; border-color: #9ca3af; color: #374151; }
+/* (v188, 14-dic) el 🖨️ del recibo firmado dentro de la fila de Movimientos */
+.esc-fila .tes-esc { margin: 0 2px 0 0; gap: 0; }
+.esc-fila .tes-esc button.chico { padding: 2px 8px; font-size: 13px; }
 
 /* Nav tabs (unificadas dentro del header) */
 .tabs { display: flex; gap: 2px; overflow-x: auto; flex: 1; margin: 0 10px; justify-content: flex-end; align-items: center; scrollbar-width: none; }
@@ -966,7 +969,6 @@ tbody tr:hover { background: var(--primary-light); }
       <button class="active" data-tab="dashboard" onclick="cambiarTab('dashboard')" id="tab-dashboard" title="Saldos"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg><span class="lb">Saldos</span></button>
       <button data-tab="movimientos" onclick="cambiarTab('movimientos')" id="tab-movimientos" title="Movimientos"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span class="lb">Movimientos</span></button>
       <button data-tab="cargar" onclick="cambiarTab('cargar')" id="tab-cargar" title="Recibos"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg><span class="lb">Recibos</span></button>
-      <button data-tab="firma" onclick="cambiarTab('firma')" id="tab-firma" style="display:none;" title="Pendientes de firma"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg><span class="lb">Pendientes firma</span><span class="badge" id="badge-firma" style="display:none;"></span></button>
       <button data-tab="pendientes" onclick="cambiarTab('pendientes')" id="tab-pendientes" title="Pagos pendientes"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><span class="lb">Pendientes</span><span class="badge" id="badge-pendientes" style="display:none;"></span></button>
       <button data-tab="scrapers" onclick="cambiarTab('scrapers')" id="tab-scrapers" style="display:none;" title="Bots"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><path d="M8 16h.01M16 16h.01"/></svg><span class="lb">Bots</span></button>
       <button data-tab="transferencias" onclick="cambiarTab('transferencias')" id="tab-transferencias" title="Transferencias"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg><span class="lb">Transferencias</span></button>
@@ -1288,7 +1290,7 @@ function enterApp() {
   // (22-sep) el push de "transferencia recibida" abre directo la pestaña
   if (new URLSearchParams(location.search).get('tab') === 'transferencias' && _hubTabVisible('transferencias')) currentTab = 'transferencias';
   if (!_hubTabVisible(currentTab)) {
-    currentTab = ['dashboard', 'cargar', 'movimientos', 'transferencias', 'pendientes', 'firma', 'scrapers']
+    currentTab = ['dashboard', 'cargar', 'movimientos', 'transferencias', 'pendientes', 'scrapers']
       .find(t => _hubTabVisible(t) && TAB_FUNCS[t].some(f => hubEstado(f) === 'h'))
       || Object.keys(TAB_FUNCS).find(_hubTabVisible) || 'cargar';
   }
@@ -1322,7 +1324,6 @@ const TAB_FUNCS = {
   dashboard: ['tes.saldo_caja', 'tes.bancos', 'tes.ppi'],
   movimientos: ['tes.movimientos'],
   cargar: ['tes.comprobante', 'tes.recibo', 'tes.ingreso', 'tes.transferir'],
-  firma: ['tes.firma'],
   pendientes: ['tes.pagos_pendientes'],
   scrapers: ['tes.bots'],
   transferencias: ['tes.transferencias'] };
@@ -1593,6 +1594,7 @@ document.addEventListener('click', () => {
 
 function cambiarTab(tab) {
   document.getElementById('tabs').classList.remove('open');
+  if (tab === 'firma') tab = 'movimientos';   // (v188, 14-dic, JP) «Pendientes de firma» se sacó: el seguimiento está en Documentos y el recibo se maneja desde Movimientos
   currentTab = tab;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   renderTab(tab);
@@ -1612,7 +1614,6 @@ function renderTab(tab) {
   if (tab === 'dashboard')   return renderDashboard();
   if (tab === 'movimientos') return renderMovimientos();
   if (tab === 'cargar')      return renderCargar();
-  if (tab === 'firma')       return renderPendientesFirma();
   if (tab === 'pendientes')  return renderPagosPendientes();
   if (tab === 'scrapers')    return renderScrapers();
   if (tab === 'transferencias') return renderTransferencias();
@@ -1689,89 +1690,6 @@ async function reclamarTransferencia(id, importe) {
   if (error) { alert('No se pudo reclamar: ' + error.message); return; }
   toast(`Reclamada para ${(data?.local||'').toUpperCase()} ✓ · ya no aparece en la lista`);
   renderTransferencias();
-}
-
-// ═══════════════════════════════════════════════════════════════════════
-// PENDIENTES DE FIRMA
-// ═══════════════════════════════════════════════════════════════════════
-async function renderPendientesFirma() {
-  const cont = document.getElementById('contenido');
-  cont.innerHTML = '<div class="empty"><div class="spinner"></div></div>';
-  const { data: pend, error } = await sb.from('tesoreria_movimientos_pendientes_firma')
-    .select('*').order('cargado_at', { ascending: false });
-  if (error) { cont.innerHTML = `<div class="empty">${_tesErrHtml(error, 'No se pudo cargar')}</div>`; return; }
-
-  // Badge en el nav
-  const badge = document.getElementById('badge-firma');
-  if ((pend||[]).length > 0) { badge.textContent = pend.length; badge.style.display = ''; }
-  else                       { badge.style.display = 'none'; }
-
-  if (!pend || pend.length === 0) {
-    cont.innerHTML = `<div class="empty"><div class="icon">✅</div>No hay egresos pendientes de firma.</div>`;
-    return;
-  }
-
-  cont.innerHTML = `
-    ${(() => { const rech = pend.filter(x => x.firma_rechazada_at).length;
-      return rech ? `<div class="card" style="background:#fee2e2;border-left:4px solid #dc2626;padding:12px;">
-        <div style="font-size:13px;font-weight:700;color:#991b1b;">↩ ${rech} comprobante(s) rechazado(s) por administración</div>
-        <div style="font-size:12px;color:#b91c1c;margin-top:4px;">Están abajo con el motivo. Corregilos (✏️) o anulalos (✗) y volvé a cargarlos bien.</div>
-      </div>` : ''; })()}
-    <div class="card" style="background:#fef3c7;border-left:4px solid #f59e0b;padding:12px;">
-      <div style="font-size:13px;font-weight:600;color:#92400e;">📝 ${pend.length} egreso(s) pendiente(s) de firma</div>
-      <div style="font-size:12px;color:#a16207;margin-top:4px;">
-        Generá el PDF, firmalo y mandalo por mail a <strong>claudiaadornosrl@gmail.com</strong>.
-        El sistema lo va a detectar por el QR y marcar como firmado (entonces afecta el saldo).
-      </div>
-    </div>
-    ${pend.map(m => `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
-          <div style="flex:1;min-width:240px;">
-            <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;">
-              ${escHtml(m.codigo_seguimiento||'')} · ${fmtFecha(m.fecha)} · ${escHtml(m.cuenta_nombre)}
-            </div>
-            <div style="font-size:20px;font-weight:700;color:var(--red);margin-top:4px;">${fmt$(m.importe)}</div>
-            ${m.firma_rechazada_at ? `<div style="background:#fee2e2;border-left:3px solid #dc2626;border-radius:6px;padding:8px 10px;margin-top:6px;">
-              <div style="font-size:12px;font-weight:700;color:#991b1b;">↩ Administración RECHAZÓ este comprobante</div>
-              ${m.firma_rechazo_motivo ? `<div style="font-size:12px;color:#991b1b;margin-top:2px;">Motivo: ${escHtml(m.firma_rechazo_motivo)}</div>` : ''}
-              <div style="font-size:11px;color:#b91c1c;margin-top:3px;">Corregilo con ✏️ o anulalo con ✗ y volvé a cargarlo como corresponde. Si ya imprimiste el papel, rompelo.</div>
-            </div>` : ''}
-            <div style="font-size:13px;color:var(--text);margin-top:4px;">${escHtml(m.categoria_nombre||'Sin categoría')}</div>
-            ${m.descripcion ? `<div style="font-size:12px;color:var(--muted);margin-top:4px;font-style:italic;">"${escHtml(m.descripcion)}"</div>` : ''}
-            <div style="font-size:11px;color:var(--muted);margin-top:6px;">
-              Cargado por <strong>${escHtml(m.cargado_por||'?')}</strong>
-              hace <strong>${m.dias_pendiente} día(s)</strong>
-              ${m.dias_pendiente >= 3 ? '<span style="color:var(--red);">⚠ atrasado</span>' : ''}
-            </div>
-            ${(!session.verTodo && m.controlado) ? `<div style="font-size:11px;color:#92400e;margin-top:5px;background:#fef3c7;border-radius:6px;padding:5px 8px;">
-              🔒 Administración ya controló este comprobante.
-              Si hay algo mal, avisá con ⚠️ y administración lo rechaza — ahí lo vas a poder corregir.
-            </div>` : ''}
-            ${(!m.controlado && m.pdf_descargado_at) ? `<div style="font-size:11px;color:#92400e;margin-top:5px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:5px 8px;">
-              🖨 Ya lo imprimiste el ${new Date(m.pdf_descargado_at).toLocaleString('es-AR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })}.
-              Si corregís el importe, la fecha o el tipo, <strong>el papel impreso deja de servir</strong>: rompelo e imprimí de nuevo.
-            </div>` : ''}
-          </div>
-          <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end;">
-            <button class="btn-primary" style="width:auto;padding:8px 14px;font-size:13px;" onclick="generarPDFEgreso(${m.id})">📄 Descargar PDF</button>
-            ${(() => {
-              if (session.verTodo) return `
-                <button class="btn-secondary" style="width:auto;padding:8px 14px;font-size:13px;" onclick="abrirEditarMov(${m.id})">✏️ Corregir</button>
-                <button class="btn-secondary" style="width:auto;padding:8px 14px;font-size:13px;color:var(--red);border-color:#fca5a5;" onclick="cancelarMovimiento(${m.id}, ${m.pdf_descargado_at ? JSON.stringify(m.pdf_descargado_at) : 'null'})">✗ Anular</button>`;
-              if (m.origen !== 'manual' || m.archivo_item_id) return '';
-              const salio = m.controlado;   // imprimir ya no traba (17-sep): traba volver firmado
-              if (!salio && _puedeCorregirMov(m)) return `
-                <button class="btn-secondary" style="width:auto;padding:8px 14px;font-size:13px;" onclick="abrirEditarMov(${m.id})" title="Corregir importe, fecha, descripción o categoría">✏️ Corregir</button>
-                <button class="btn-secondary" style="width:auto;padding:8px 14px;font-size:13px;color:var(--red);border-color:#fca5a5;" onclick="cancelarMovimiento(${m.id}, ${m.pdf_descargado_at ? JSON.stringify(m.pdf_descargado_at) : 'null'})" title="Anular este comprobante: desaparece y la caja vuelve como estaba">✗ Anular</button>`;
-              return `
-                <button class="btn-secondary" style="width:auto;padding:8px 14px;font-size:13px;" onclick="reportarProblemaMov(${m.id})" title="${salio ? 'Administración ya lo controló — avisales y ellos lo rechazan' : 'Tu usuario no corrige ni anula comprobantes (permisos del Hub) — avisale a administración'}">⚠️ Avisar a Oficina</button>`;
-            })()}
-          </div>
-        </div>
-      </div>
-    `).join('')}
-  `;
 }
 
 // (14-nov, Hub) ¿se muestran ✏️ Corregir / ✗ Anular? «Corregir o anular» no Oculta + la cuenta (su local, otro local,
@@ -1852,7 +1770,7 @@ async function cancelarMovimiento(id, impresoEl) {
     if (data && data.ok === false) { toast(data.msg || 'No se pudo anular', true); return; }
     toast('✓ ' + ((data && data.codigo) ? data.codigo + ' anulado' : 'Anulado'));
     await cargar();                 // los saldos cambian: hay que releerlos
-    renderPendientesFirma();
+    renderTab(currentTab);
   } catch (e) { toast('Error: ' + e.message, true); }
 }
 
@@ -2302,7 +2220,7 @@ async function generarPDFEgreso(movId) {
   if (!m.firmado_at) {
     const { error: eMarca } = await sb.rpc('tesoreria_marcar_pdf_descargado', { p_mov_id: movId });
     if (eMarca) console.warn('No se pudo marcar la descarga:', eMarca.message);
-    if (currentTab === 'firma') renderPendientesFirma(); else if (currentTab === 'movimientos') renderMovimientos();
+    if (currentTab === 'movimientos') renderMovimientos();
     else if (currentTab === 'cargar' && session.soloComprobantes) renderMisComprobantes();
   }
   toast('✓ PDF descargado · firmalo y mandalo por mail');
@@ -3074,7 +2992,6 @@ async function guardarEditMov(id) {
     toast('✓ Movimiento actualizado');
     await cargar();   // los saldos pueden haber cambiado
     if (session.soloComprobantes) renderCargar();
-    else if (currentTab === 'firma') renderPendientesFirma();
     else renderMovimientos();
   } catch (e) { toast('Error: ' + e.message, true); }
 }
@@ -3126,7 +3043,7 @@ async function reportarProblemaMov(id) {
     const { error } = await sb.rpc('tesoreria_reportar_problema', { p_mov_id: id, p_motivo: motivo.trim() });
     if (error) throw error;
     toast('⚠ Reportado — le llegó la alerta al administrador');
-    if (currentTab === 'firma') renderPendientesFirma(); else renderMovimientos();
+    renderMovimientos();
   } catch (e) { toast('Error: ' + e.message, true); }
 }
 
@@ -3195,7 +3112,7 @@ function renderListaMovimientos(movs, tenencias = []) {
             if (m.firma_rechazada_at && !m.firmado_at) {
               // Administración rechazó el recibo: hay que corregirlo o anularlo.
               // Antes esto no se veía por ningún lado en Tesorería.
-              firma = `<span class="chip" style="background:#fee2e2;color:#991b1b;font-size:11px;font-weight:700;cursor:pointer;" title="${escHtml(m.firma_rechazo_motivo || 'Sin motivo detallado')} — corregilo con ✏️ o anulalo con 🗑" onclick="event.stopPropagation();cambiarTab('firma')">↩ Rechazado</span>`;
+              firma = `<span class="chip" style="background:#fee2e2;color:#991b1b;font-size:11px;font-weight:700;" title="${escHtml(m.firma_rechazo_motivo || 'Sin motivo detallado')} — corregilo con ✏️ o anulalo con 🗑">↩ Rechazado</span>`;
             } else if (m.respaldo_rechazado_at && !m.factura_path) {
               // (7-sep) administración rechazó el archivo: hay que volver a adjuntar
               firma = `<span class="chip" style="background:#fee2e2;color:#991b1b;font-size:11px;font-weight:600;cursor:pointer;" title="${escHtml(m.respaldo_rechazo_motivo || '')} — tocá ✏️ y adjuntá el archivo correcto" onclick="event.stopPropagation();abrirEditarMov(${m.id})">↩ Volver a subir ${rotulo.toLowerCase()}</span>`;
@@ -3217,7 +3134,11 @@ function renderListaMovimientos(movs, tenencias = []) {
                   : `<span class="chip" style="background:#d1fae5;color:#065f46;font-size:11px;font-weight:600;" title="Firmado el ${new Date(m.firmado_at).toLocaleDateString('es-AR')}">✓ Firmado</span>`;
               } else {
                 // (4-ago) El 📄 vive solo en la columna de acciones (estaba duplicado acá)
-                firma = `<span class="chip" style="background:#fef3c7;color:#92400e;font-size:11px;font-weight:600;" title="Pendiente de firma — descargá el PDF con el botón 📄 de la derecha">⏳ Sin firmar</span>`;
+                // (v188, 14-dic) el recibo firmado se escanea desde acá (🖨️ a la derecha): se ve si el escaneo ya salió o no sirvió
+                const fe = m.extra?.firmado_escaneo || {};
+                firma = fe.path ? '<span class="chip" style="background:#dbeafe;color:#1e40af;font-size:11px;font-weight:600;" title="El escaneo ya se mandó: en unos minutos figura como firmado">⏳ Escaneo enviado</span>'
+                  : fe.error ? `<span class="chip" style="background:#fee2e2;color:#991b1b;font-size:11px;font-weight:700;" title="${escHtml(fe.error)} — escanealo de nuevo con 🖨️">↩ El escaneo no sirvió</span>`
+                  : `<span class="chip" style="background:#fef3c7;color:#92400e;font-size:11px;font-weight:600;" title="Pendiente de firma — descargá el PDF con 📄 y, ya firmado, escanealo con 🖨️ (a la derecha)">⏳ Sin firmar</span>`;
               }
             }
             const imp = +m.importe;
@@ -3269,6 +3190,7 @@ function renderListaMovimientos(movs, tenencias = []) {
                 // (3-ago) Recibo pendiente de firma: 📄 re-descarga el PDF
                 const btnPdf = (m.origen === 'manual' && m.requiere_firma && !m.firmado_at)
                   ? `<button class="btn-icon" onclick="generarPDFEgreso(${m.id})" title="Volver a descargar el PDF del recibo (aún sin firmar)" style="background:none;border:none;cursor:pointer;font-size:13px;padding:2px 3px;opacity:0.7;">📄</button>`
+                    + ((ESC_OK && m.respaldo_tipo === 'recibo' && !m.extra?.firmado_escaneo?.path) ? `<span class="esc-fila"><input type="file" data-mov="${m.id}" data-chico="1" style="display:none;"><span class="tes-esc"></span></span>` : '')
                   : '';
                 if (session.verTodo) return `<td style="white-space:nowrap;text-align:center;">${btnPdf}
                   <button class="btn-icon" onclick="abrirEditarMov(${m.id})" title="Editar movimiento (admin)" style="background:none;border:none;cursor:pointer;font-size:13px;padding:2px 3px;opacity:0.6;">✏️</button>
@@ -3293,6 +3215,7 @@ function renderListaMovimientos(movs, tenencias = []) {
     ${_movPagHtml(movs.length)}
   `;
   _tfFirmarLinks(cont);
+  if (ESC_OK) { if (_escDir) _escPintar(); else _escLeerDir().then(h => { _escDir = h; _escPintar(); }).catch(e => console.warn('[escáner]', e)); }
 }
 
 // ── Bucket tesoreria-facturas PRIVADO (3-nov-2026, seguridad) ─────────
@@ -6028,9 +5951,11 @@ function _escPintar() {
   document.querySelectorAll('.tes-esc').forEach(el => {
     const input = el.parentElement.querySelector('input[type="file"]');
     if (!_escDir || !input) { el.innerHTML = ''; return; }
-    if (_escPide) el.innerHTML = _escPide.input === input ? '<span class="spinner"></span> Escaneando… el archivo aparece acá cuando termina' : '';
+    if (_escPide) el.innerHTML = _escPide.input === input ? (input.dataset.chico ? '<span class="spinner" title="Escaneando…"></span>' : '<span class="spinner"></span> Escaneando… el archivo aparece acá cuando termina') : '';
     else if (_escMenu === true || _escMenu === el) el.innerHTML = '🖨️ Escanear: <button type="button" onclick="escPedir(this, 1)">1 cara</button><button type="button" onclick="escPedir(this, 2)">2 caras</button><button type="button" class="no" onclick="_escMenu = false; _escPintar()">Cerrar</button>';
-    else el.innerHTML = input.dataset.mov
+    else el.innerHTML = input.dataset.chico
+      ? '<button type="button" class="chico" onclick="event.stopPropagation();escAbrir(this)" title="Escanear el recibo ya firmado: se manda solo y en unos minutos figura como firmado (la hoja va boca abajo)">🖨️</button>'
+      : input.dataset.mov
       ? '<button type="button" onclick="escAbrir(this)" title="Escanear el recibo ya firmado: se manda solo y en unos minutos figura como firmado (la hoja va boca abajo)">🖨️ Escanear firmado</button>'
       : '<button type="button" onclick="escAbrir(this)" title="Escanear el ticket o la factura y dejarlo adjunto acá (la hoja va boca abajo)">🖨️ Escanear</button>';
   });
@@ -6112,6 +6037,7 @@ async function escPedir(btn, caras) {
       await _escSacar(nombre);
       toast('🖨️ Escaneo enviado: en unos minutos figura como firmado');
       if (document.getElementById('mis-comprobantes')) renderMisComprobantes();
+      else if (currentTab === 'movimientos') renderMovimientos();
       return;
     }
     if (!input.isConnected) { await _escSacar(nombre); toast('El escaneo llegó, pero ya habías cerrado ese comprobante: volvé a escanearlo', true); return; }
@@ -6508,7 +6434,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=74"></script>
+<script src="manual.js?v=75"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
