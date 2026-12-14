@@ -1873,8 +1873,8 @@ function abrirModalPostCarga(movId) {
         <ol style="margin:0;padding-left:18px;color:#78350f;font-size:13px;line-height:1.6;">
           <li>Descargá e imprimí el PDF</li>
           <li>Firmalo (vos + quien recibió la plata)</li>
-          <li>Sacale una foto / escaneá</li>
-          <li>Mandalo por mail a <b>claudiaadornosrl@gmail.com</b></li>
+          <li>Escanealo acá mismo: en «Mis comprobantes», botón <b>🖨️ Escanear firmado</b></li>
+          <li>Si esta compu no tiene escáner: mandalo por mail a <b>claudiaadornosrl@gmail.com</b></li>
         </ol>
         <div style="margin-top:8px;font-size:12px;color:#92400e;font-style:italic;">El sistema lee el QR del PDF y lo marca como firmado automáticamente.</div>
       </div>
@@ -3537,10 +3537,15 @@ async function renderMisComprobantes() {
       <tbody>${_movsCache.map(m => {
         const rech = m.respaldo_rechazado_at && !m.factura_path;
         const btnPdfRec = `<button class="btn-secondary" style="font-size:11px;padding:3px 10px;margin-top:4px;" onclick="generarPDFEgreso(${m.id})">📄 PDF</button>`;
+        // (v186, 14-dic) el recibo ya firmado se escanea acá mismo: queda vacío si esta compu no tiene el escáner
+        const fe = m.extra?.firmado_escaneo || {};
+        const btnEscFirm = ESC_OK ? `<span class="esc-firm"><input type="file" data-mov="${m.id}" style="display:none;"><div class="tes-esc"></div></span>` : '';
         const estado = m.respaldo_tipo === 'recibo'
           ? (m.firmado_at ? '<span style="color:#065f46;">✔ Firmado</span>'
-             : m.firma_rechazada_at ? `<span style="color:#dc2626;font-weight:600;">↩ Firma rechazada</span><div style="font-size:11px;color:#991b1b;">${escHtml(m.firma_rechazo_motivo || '')}</div>${btnPdfRec}`
-             : m.pdf_descargado_at ? `<span style="color:#92400e;">✍ Falta que vuelva firmado</span><div>${btnPdfRec}</div>`
+             : fe.path ? '<span style="color:#1e40af;font-weight:600;">⏳ Escaneo enviado</span><div style="font-size:11px;color:var(--muted);">En unos minutos figura como firmado</div>'
+             : m.firma_rechazada_at ? `<span style="color:#dc2626;font-weight:600;">↩ Firma rechazada</span><div style="font-size:11px;color:#991b1b;">${escHtml(m.firma_rechazo_motivo || '')}</div>${btnPdfRec}${btnEscFirm}`
+             : fe.error ? `<span style="color:#dc2626;font-weight:600;">↩ El escaneo no sirvió</span><div style="font-size:11px;color:#991b1b;">${escHtml(fe.error)}</div>${btnPdfRec}${btnEscFirm}`
+             : m.pdf_descargado_at ? `<span style="color:#92400e;">✍ Falta que vuelva firmado</span><div>${btnPdfRec}${btnEscFirm}</div>`
              : `<span style="color:#92400e;font-weight:600;">📄 Falta bajar el PDF</span><div>${btnPdfRec}</div>`)
           : rech
           ? `<span style="color:#dc2626;font-weight:600;">↩ Rechazado</span><div style="font-size:11px;color:#991b1b;">${escHtml(m.respaldo_rechazo_motivo || '')}</div>${hubVe('tes.corregir_anular') ? `<button class="btn-secondary" style="font-size:11px;padding:3px 8px;margin-top:4px;" onclick="abrirEditarMov(${m.id})">📎 Volver a subir</button>` : ''}`
@@ -3553,6 +3558,7 @@ async function renderMisComprobantes() {
           <td>${estado}</td>
         </tr>`; }).join('')}
       </tbody></table></div>`;
+  if (ESC_OK) { if (_escDir) _escPintar(); else _escLeerDir().then(h => { _escDir = h; _escPintar(); }).catch(e => console.warn('[escáner]', e)); }
 }
 
 let _tipoCarga = 'ingreso';
@@ -6025,18 +6031,22 @@ function _escPintar() {
     const input = el.parentElement.querySelector('input[type="file"]');
     if (!_escDir || !input) { el.innerHTML = ''; return; }
     if (_escPide) el.innerHTML = _escPide.input === input ? '<span class="spinner"></span> Escaneando… el archivo aparece acá cuando termina' : '';
-    else if (_escMenu) el.innerHTML = '🖨️ Escanear: <button type="button" onclick="escPedir(this, 1)">1 cara</button><button type="button" onclick="escPedir(this, 2)">2 caras</button><button type="button" class="no" onclick="_escMenu = false; _escPintar()">Cerrar</button>';
-    else el.innerHTML = '<button type="button" onclick="escAbrir()" title="Escanear el ticket o la factura y dejarlo adjunto acá (la hoja va boca abajo)">🖨️ Escanear</button>';
+    else if (_escMenu === true || _escMenu === el) el.innerHTML = '🖨️ Escanear: <button type="button" onclick="escPedir(this, 1)">1 cara</button><button type="button" onclick="escPedir(this, 2)">2 caras</button><button type="button" class="no" onclick="_escMenu = false; _escPintar()">Cerrar</button>';
+    else el.innerHTML = input.dataset.mov
+      ? '<button type="button" onclick="escAbrir(this)" title="Escanear el recibo ya firmado: se manda solo y en unos minutos figura como firmado (la hoja va boca abajo)">🖨️ Escanear firmado</button>'
+      : '<button type="button" onclick="escAbrir(this)" title="Escanear el ticket o la factura y dejarlo adjunto acá (la hoja va boca abajo)">🖨️ Escanear</button>';
   });
 }
 // el navegador puede haber soltado el permiso de la carpeta (pasa al reabrir): se vuelve a pedir con el mismo toque
-async function escAbrir() {
+async function escAbrir(btn) {
   try {
+    const el = btn ? btn.closest('.tes-esc') : null;
     const op = { mode: 'readwrite' };
     if ((await _escDir.queryPermission(op)) !== 'granted' && (await _escDir.requestPermission(op)) !== 'granted') {
       toast('Para escanear hay que tocar «Permitir» en el cartel del navegador', true); return;
     }
-    _escMenu = true; _escPintar();
+    if (el && el.parentElement.querySelector('input[type="file"]')?.dataset.mov) { escPedir(btn, 1); return; }   // el recibo firmado es una hoja: escanea directo
+    _escMenu = el || true; _escPintar();
   } catch (e) { toast('No se pudo abrir la carpeta del escáner. Fijate que la computadora del escáner esté prendida y probá de nuevo.', true); console.warn('[escáner]', e); }
 }
 // true si hay un escaneo en camino para ese formulario (no se guarda hasta que llegue)
@@ -6048,6 +6058,16 @@ async function _escArchivo(n) { try { return await (await _escDir.getFileHandle(
 async function _escEscribir(n, txt) { const w = await (await _escDir.getFileHandle(n, { create: true })).createWritable(); await w.write(txt); await w.close(); }
 async function _escSacar(n) { try { await _escDir.removeEntry(n); } catch (_) {} }
 async function _escPdfs() { const r = []; for await (const [n, h] of _escDir.entries()) if (h.kind === 'file' && /\.pdf$/i.test(n)) r.push(n); return r; }
+// (v186, 14-dic-2026, JP: «me falta el botón para que escanee los recibos firmados») El PDF va al bucket privado
+// (firmados/<mov>-<hora>.pdf) y queda anotado en el movimiento; el programa 20_firmados_escaneados.py del servidor
+// le lee el QR (tiene que ser el de ESE recibo), lo archiva donde van los que llegan por mail y lo marca firmado.
+async function _escSubirFirmado(movId, file) {
+  const path = 'firmados/' + movId + '-' + Date.now() + '.pdf';
+  const { error: upErr } = await sb.storage.from('tesoreria-facturas').upload(path, file, { contentType: 'application/pdf' });
+  if (upErr) throw new Error('No se pudo subir el escaneo: ' + upErr.message);
+  const { error } = await sb.rpc('tesoreria_recibo_escaneo_subir', { p_mov_id: movId, p_path: path });
+  if (error) throw new Error(error.message || 'No se pudo anotar el escaneo');
+}
 async function escPedir(btn, caras) {
   if (_escPide || !_escDir) return;
   const input = btn.closest('.tes-esc').parentElement.querySelector('input[type="file"]');
@@ -6088,6 +6108,13 @@ async function escPedir(btn, caras) {
       if (file) break;
       if (Date.now() - t0 > 30000 && await _escArchivo('escanear.pedido')) { await _escSacar('escanear.pedido'); throw new Error('El escáner no contestó. Fijate que esté prendido y probá de nuevo.'); }
       if (Date.now() - t0 > 180000) throw new Error('El escaneo tardó demasiado y no llegó ningún archivo. Probá de nuevo.');
+    }
+    if (input.dataset.mov) {   // recibo firmado: no va a un formulario, se manda solo (queda en la carpeta si la subida falla)
+      await _escSubirFirmado(Number(input.dataset.mov), file);
+      await _escSacar(nombre);
+      toast('🖨️ Escaneo enviado: en unos minutos figura como firmado');
+      if (document.getElementById('mis-comprobantes')) renderMisComprobantes();
+      return;
     }
     if (!input.isConnected) { await _escSacar(nombre); toast('El escaneo llegó, pero ya habías cerrado ese comprobante: volvé a escanearlo', true); return; }
     const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files;
@@ -6483,7 +6510,7 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
-<script src="manual.js?v=72"></script>
+<script src="manual.js?v=73"></script>
 <script>
 // (24-ago) Blindaje iOS: re-suscripcion automatica de push. iOS suelta la
 // suscripcion silenciosamente cada tanto; si el permiso sigue concedido y
